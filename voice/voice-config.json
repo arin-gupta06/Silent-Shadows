@@ -29,7 +29,7 @@
 
   "styles": {
     "_note": "stability: creative (most emotional range) | natural | robust (most even). style: 0..1 exaggeration. speed: 0.7..1.2. tag: an audio tag for Eleven v3/v4 (ignored for other models). Edit these after listening to the audition clips. azure.* are used only with the azure provider.",
-    "narration": { "stability": "natural",  "style": 0.25, "speed": 0.97, "tag": "",            "azure": { "rate": "-4%",  "pitch": "-1%", "volume": "medium" } },
+    "narration": { "stability": "natural",  "style": 0.18, "speed": 0.93, "tag": "",            "azure": { "rate": "-8%",  "pitch": "-1%", "volume": "soft" } },
     "normal":    { "stability": "natural",  "style": 0.20, "speed": 1.00, "tag": "",            "azure": { "rate": "0%",   "pitch": "0%",  "volume": "medium" } },
     "whisper":   { "stability": "natural",  "style": 0.35, "speed": 0.92, "tag": "[whispers]",  "azure": { "rate": "-12%", "pitch": "-3%", "volume": "x-soft" } },
     "fear":      { "stability": "creative", "style": 0.45, "speed": 1.00, "tag": "[worried]",   "azure": { "rate": "+2%",  "pitch": "+3%", "volume": "soft" } },

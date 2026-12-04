@@ -23,6 +23,7 @@ class DebugPanel {
     const g = this.game;
     this.group('Teleport', WORLD_DATA.ROOM_IDS.map(id => this.btn(id, () => this.teleport(id))));
     this.group('Scares', g.scares.names.map(n => this.btn(n, () => g.scares.debugTrigger(n))));
+    this.group('Jumpscares (not the ghost)', g.fakes.names.map(n => this.btn(n, () => { if (!g.fakes.fire(n)) g.hud.toast('Not here: face a wall or open floor'); })));
     this.group('Ghost', [
       this.btn('toggle AI', () => { g.ghost.aiEnabled = !g.ghost.aiEnabled; }),
       this.btn('wake now', () => { g.ghost.dormantT = 0; }),

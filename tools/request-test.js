@@ -33,19 +33,25 @@ const srv = http.createServer((req, res) => {
   await page.evaluate(sim);
 
   // ---------------- narration off ----------------
-  await T('N1 spoken narration is off by default (text only)', () => {
-    const g = __game, m = document.getElementById('menu-narr'), p = document.getElementById('pause-narr');
-    return { ok: g.access.narration === false && !m.checked && !p.checked && Voice.enabled === false, access: g.access.narration, menu: m.checked, pause: p.checked, voice: Voice.enabled };
+  await T('N1 the soft narrator is voiced by default; character dialogue is not', () => {
+    const g = __game, m = document.getElementById('menu-narr'), d = document.getElementById('menu-dlg');
+    return { ok: g.access.narration === true && m.checked && g.access.dialogue === false && !d.checked && Voice.enabled === true && Voice.dialogue === false, narr: g.access.narration, dialogue: g.access.dialogue };
   });
+  await T('N1b a conversation line (Dacre) is shown as text, never spoken', () => new Promise(res => {
+    let spoke = 0; const orig = Narrator.speak; Narrator.speak = function () { spoke++; return orig.apply(Narrator, arguments); };
+    let how = null; Voice.speak({ src: 'Ah. Old houses. Doors do that.', who: 'DACRE', onstart: h => { how = h; } });
+    setTimeout(() => { Narrator.speak = orig; res({ ok: spoke === 0 && how === 'off', spoke, how }); }, 600);
+  }));
 
   // ---------------- the opening, first time only ----------------
   await page.click('#btn-play-game'); await page.waitForTimeout(1500);
-  await T('S1 first time: the opening story plays (not skippable)', () => ({ ok: __game.cinema.active && __game.cinema.opts.skippable === false, cine: __game.cinema.active }));
-  await T('N2 the story captions are shown but never spoken', () => new Promise(res => {
-    const before = { studio: Voice.stats.studio, browser: Voice.stats.browser };
-    let spoke = 0; const orig = Narrator.speak; Narrator.speak = function () { spoke++; return orig.apply(Narrator, arguments); };
-    setTimeout(() => { Narrator.speak = orig; const cap = document.querySelector('#cine-caption .txt').textContent;
-      res({ ok: spoke === 0 && Voice.stats.studio === before.studio && Voice.stats.browser === before.browser && cap.length > 0, spoke, cap: cap.slice(0, 50) }); }, 6000);
+  await T('S1 first time: the opening story plays', () => ({ ok: __game.cinema.active, cine: __game.cinema.active, skippable: __game.cinema.opts.skippable }));
+  await T('N2 the opening story is told by the narrator, with its captions', () => new Promise(res => {
+    // (the cutscene runs on game time, which is slow under software rendering: wait for the first line, up to 30 s)
+    const t0 = performance.now(), iv = setInterval(() => {
+      const cap = document.querySelector('#cine-caption .txt').textContent, voiced = Voice.log.some(e => e.type === 'start' && !/^text|off/.test(e.detail));
+      if (!(voiced && cap) && performance.now() - t0 < 30000) return; clearInterval(iv);
+      res({ ok: cap.length > 0 && voiced, voiced, cap: cap.slice(0, 50), log: Voice.log.slice(-3).map(e => e.type + ' ' + e.detail) }); }, 200);
   }));
   await page.evaluate(() => { __game.cinema.finish(true); });
   await page.waitForTimeout(600);

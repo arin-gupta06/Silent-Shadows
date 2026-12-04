@@ -11,11 +11,11 @@ const CONFIG = {
   difficulties: {
     // w: weapon balance. Stun / repel seconds, bat hits before it breaks, ammo a gun comes loaded with,
     // ammo per pickup (+/-), melee reach in metres, extra aim forgiveness for the pistol.
-    easy:      { label: 'Easy',      walk: 1.45, hunt: 3.5, hearing: 0.85, sight: 11, aggression: 0.65, fearGain: 0.7,  scareRate: 0.75, stun: 2.6, peekKill: 0.35, drain: 0.7,
+    easy:      { label: 'Easy',      walk: 1.45, hunt: 2.9, hearing: 0.85, sight: 11, aggression: 0.65, fearGain: 0.7,  scareRate: 0.75, stun: 2.6, peekKill: 0.35, drain: 0.7,
       w: { batStun: 3.4, batHits: 8, crowRepel: 6.0, flareStart: 3, flareRepel: 7.0, pistolStart: 3, pistolStun: 5.0, ammoBonus: 1, reach: 2.6, aimBonus: 0.15 } },
-    normal:    { label: 'Normal',    walk: 1.75, hunt: 4.1, hearing: 1.0,  sight: 14, aggression: 1.0,  fearGain: 1.0,  scareRate: 1.0,  stun: 2.0, peekKill: 0.55, drain: 1.0,
+    normal:    { label: 'Normal',    walk: 1.75, hunt: 3.4, hearing: 1.0,  sight: 14, aggression: 1.0,  fearGain: 1.0,  scareRate: 1.0,  stun: 2.0, peekKill: 0.55, drain: 1.0,
       w: { batStun: 2.6, batHits: 5, crowRepel: 4.5, flareStart: 2, flareRepel: 5.5, pistolStart: 2, pistolStun: 3.8, ammoBonus: 0, reach: 2.3, aimBonus: 0.05 } },
-    nightmare: { label: 'Nightmare', walk: 2.1,  hunt: 4.9, hearing: 1.3,  sight: 17, aggression: 1.5,  fearGain: 1.3,  scareRate: 1.35, stun: 1.3, peekKill: 0.8,  drain: 1.35,
+    nightmare: { label: 'Nightmare', walk: 2.1,  hunt: 3.9, hearing: 1.3,  sight: 17, aggression: 1.5,  fearGain: 1.3,  scareRate: 1.35, stun: 1.3, peekKill: 0.8,  drain: 1.35,
       w: { batStun: 1.8, batHits: 4, crowRepel: 3.2, flareStart: 1, flareRepel: 4.0, pistolStart: 1, pistolStun: 2.6, ammoBonus: -1, reach: 2.1, aimBonus: 0 } }
   },
   // Weapon timing. swing = strike time, recover = follow-through. Noise is what she hears.
@@ -32,11 +32,13 @@ const CONFIG = {
   light: { huntSlow: 0.85, sightBoost: 1.2, patrolAvoid: 0.6 },
   // Sprint costs stamina: about 5 seconds at full speed, then you are winded until it refills
   player: { walk: 3.4, sprint: 5.8, crouch: 1.7, radius: 0.35, eye: 1.7, crouchEye: 1.1, fov: 72, sprintFov: 78, sprintDrain: 0.2, sprintRegen: 0.13, sprintDelay: 1.4, sprintMin: 0.3 },
-  // A chase speeds up: after huntRamp seconds in HUNT the ghost is up to +50% faster
-  chase: { huntRamp: 30, maxBoost: 0.5 },
+  // A chase speeds up: after huntRamp seconds in HUNT the ghost is up to +20% faster. However long the chase,
+  // her speed never goes above maxSpeed x your sprint: running always gets you away, walking does not.
+  chase: { huntRamp: 30, maxBoost: 0.2, maxSpeed: 0.85, trailFor: 2 },
   // Wards: the crucifix (needs her within reach) and holy water cast her out of your room, and she cannot
   // come back into it for this many seconds. warn: a toast this long before it fades. calm: seconds she stays quiet after.
-  ward: { crucifix: 30, holywater: 45, crucifixRange: 8, warn: 6, calm: 15 },
+  // Holy water sprayed straight at her (within holyRange) binds her where she stands for holyBind seconds.
+  ward: { crucifix: 30, holywater: 45, crucifixRange: 8, warn: 6, calm: 15, holyBind: 120, holyRange: 6, holyWarn: 15 },
   // After the skull is taken: seconds of calm, then seconds until the full hunt, and how often she homes in on you
   relicChase: { grace: 35, hunt: 85, pulseSlow: 15, pulseFast: 6 },
   // The flashlight beam burns battery per stun, and the ghost builds resistance to it

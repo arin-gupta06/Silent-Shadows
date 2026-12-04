@@ -15,6 +15,9 @@ const Voice = {
   KEY: 'silentshadows.voice.v1',
   base: 'assets/voice/',
   game: null, manifest: null, loaded: false, enabled: true,
+  // character conversation (Dacre, Rowan...) is only voiced when the player asks for it; the narrator
+  // and Elspeth (the soft female voices) are voiced whenever narration is on
+  dialogue: false, SOFT: { NARRATOR: 1, ELSPETH: 1 },
   fallback: 'browser',                      // 'browser' | 'text'
   vol: { narr: 1, char: 1, env: 1 },
   buffers: new Map(), loading: new Map(),
@@ -94,7 +97,7 @@ const Voice = {
     it.src = it.src || it.text; it.text = it.text || it.src;
     it.style = it.style || VoiceScript.styleFor(it.src, it.who);
     if (!VoiceScript.STYLES[it.style]) it.style = 'normal';
-    if (!this.enabled) { this.timed(it, 'off'); return it; }
+    if (!this.enabled || (!this.dialogue && !this.SOFT[it.who])) { this.timed(it, 'off'); return it; }
     if (it.interrupt) { this.stopCurrent(false); this.queue = []; this.wait = 0; }
     this.queue.push(it); this.pump();
     return it;

@@ -180,6 +180,15 @@ class ScareDirector {
     add('bats', g.currentRoom === 'corridor' ? 1.6 : 0, () => g.scares.fakeout('bat'));
     add('pumpkin', 1, () => this.redPumpkins());
     add('thunder', 1.5, () => g.atmosphere.lightning());
+    // jumpscares that are not her: a face in the dark, a hanged figure, a doll, handprints, crows
+    const F = g.fakes, calm = g.access.reduceScares;
+    if (F && !(g.net && g.net.active)) {
+      add('face', st >= 1 && !calm && !g.access.reduceFlashing ? 1.3 : 0, () => F.fire('face') || g.audio.whisper(this.behind(), 0.5));
+      add('hanged', st >= 1 ? (calm ? 0.6 : 1.6) : 0, () => F.fire('hanged') || F.random());
+      add('doll', calm ? 0.8 : 1.6, () => F.fire('doll') || F.random());
+      add('hands', calm ? 0.6 : 1.5, () => F.fire('hands') || F.random());
+      add('crows', calm ? 0.6 : 1.2, () => F.fire('crows') || g.scares.fakeout('bat'));
+    }
     // (no second "shadow figure": there is one ghost, and she only shows herself where she really is)
     if (!g.access.reduceScares && g.time - this.lastBig > (g.access.reduceScares ? 90 : 35) && g.scares.ghostNear()) {
       add('mirror', g.room.mirror && st >= 1 ? 3 : 0, () => g.scares.mirror());

@@ -12,9 +12,11 @@ class HorrorGame {
     this.container = document.getElementById('game-container');
     I18N.load();
     this.cfg = CONFIG.difficulties.normal;
-    // Spoken narration is off unless the player turns it on (Options). Dialogue and stories are read as text.
-    let narr = false; try { narr = localStorage.getItem('silentshadows.narration.v1') === '1'; } catch (e) { /* storage blocked */ }
-    this.access = { reduceFlashing: false, reduceScares: false, subtitles: true, narration: narr };
+    // The soft female narrator is voiced by default. Character conversation (Dacre, Rowan) is text only
+    // unless "Voice character dialogue" is turned on. Both choices are remembered.
+    let narr = true, dlg = false;
+    try { narr = localStorage.getItem('silentshadows.narration.v2') !== '0'; dlg = localStorage.getItem('silentshadows.dialogue.v1') === '1'; } catch (e) { /* storage blocked */ }
+    this.access = { reduceFlashing: false, reduceScares: false, subtitles: true, narration: narr, dialogue: dlg };
     this.keys = {}; this.isLocked = false;
     this.isPlaying = false; this.isDead = false; this.hasWon = false;
     this.transitioning = false; this.inputLocked = false; this.testMode = false; this.paused = false; this.midnight = false;
@@ -25,7 +27,7 @@ class HorrorGame {
     this.unlocked = new Set(); this.prevLayout = null; this.seed = '';
     this.flashlightOn = true; this.battery = 100; this.lighterOn = false; this.flashFlicker = 0;
     this.isCrouching = false; this.isSprinting = false; this.stamina = 1; this.winded = false; this.sprintHold = 0;
-    this.micActive = false; this.camActive = false; this.micLevel = 0; this.analyser = null; this.audioCtx = null;
+    this.micActive = false; this.micLevel = 0; this.analyser = null; this.audioCtx = null;
     this.redAlert = false; this.looseItems = []; this.shakeA = 0; this.look = null;
     this.camHeight = CONFIG.player.eye; this.bobAmp = 0; this.headBob = 0; this.lastStep = 0;
     this.euler = new THREE.Euler(0, 0, 0, 'YXZ'); this.baseFov = CONFIG.player.fov;
@@ -43,6 +45,7 @@ class HorrorGame {
     this.interact = new InteractionSystem(this);
     this.hiding = new Hiding(this);
     this.scares = new Jumpscares(this);
+    this.fakes = new FakeScares(this);
     this.fear = new FearSystem(this);
     this.screenFX = new ScreenFX(this);
     this.atmosphere = new Atmosphere(this);
@@ -137,6 +140,8 @@ class HorrorGame {
     ['bat', 'crowbar', 'flaregun', 'pistol'].forEach(id => { this.combat.model(id).visible = true; });
     this.combat.rig.matrix.copy(this.camera.matrixWorld); this.renderer.compile(this.combat.viewScene, this.camera);
     Object.values(this.combat.models).forEach(m => { m.visible = false; });
+    // the non-ghost jumpscare props, compiled now so the first one never stalls the frame
+    try { this.fakes.prewarm(this.renderer, this.camera); } catch (e) { console.warn('fake scare prewarm failed', e); }
     // the opening cutscene is built and compiled now, so pressing Begin the night never stalls
     try { this.cinema.prepare('opening'); } catch (e) { console.warn('opening prepare failed', e); }
   }
@@ -195,7 +200,7 @@ class HorrorGame {
     this.lighterLight.intensity = this.lighterOn ? 1.1 + Math.sin(this.time * 12) * 0.2 : 0;
     if (this.flashlightOn && this.isPlaying && !this.isDead) {
       this.battery = Math.max(0, this.battery - dt * 0.33 * this.cfg.drain * (this.midnight ? CONFIG.midnight.battery : 1) * (1 + this.ghost.presence() * 1.8));
-      if (Math.floor(this.battery) !== this.lastBatInt) { this.lastBatInt = Math.floor(this.battery); this.hud.setBattery(this.battery); if (this.battery === 0) this.hud.toast('The flashlight dies'); }
+      if (Math.floor(this.battery) !== this.lastBatInt) { this.lastBatInt = Math.floor(this.battery); this.hud.setBattery(this.battery); if (this.battery === 0) this.hud.toast('The flashlight dies'); if (this.lastBatInt === 20) this.story.onLowBattery(); }
     }
   }
   setFlashlight(on) { this.flashlightOn = on; }
@@ -565,6 +570,7 @@ class HorrorGame {
     this.audio.setRoom(room);
     this.interact.clearFocus(); this.interact.cancelPending();
     if (this.vel) this.vel.set(0, 0, 0);
+    if (this.fakes) this.fakes.clear();          // a doll or hanged figure never follows you into the next room
     if (arrivalDoor) {
       const s = arrivalDoor.spawn;
       this.camera.position.set(s[0], this.eyeHeight(), s[1]);
@@ -723,6 +729,7 @@ class HorrorGame {
   }
   checkExitApproach() {
     const g = this.world.doors.c_exit;
+    if (this.hasRelic && this.currentRoom === 'corridor' && this.camera.position.z > 5) this.story.onNearExit();
     if (this.hasRelic && this.currentRoom === 'corridor' && this.camera.position.z > 9.2 && !this.scares.exitDone && this.ghost.state !== 'HUNT') this.scares.exitScare();
     if (g && g.st === 'open' && g.t > 0.6 && this.currentRoom === 'corridor' && this.camera.position.z > 11.2 && !this.hasWon) this.triggerVictory();
   }
@@ -763,6 +770,7 @@ class HorrorGame {
     const gh = this.ghost;
     this.releaseLook(); this.scares.busy = false; this.scares.endScript(false);
     gh.scripted = false; gh.hiddenByScript = false; gh.checking = null; gh.banishT = 0; gh.setLayers(0);
+    gh.banishRoom = this.currentRoom;          // she re-forms far from where you died (not from an old crucifix room)
     gh.reappearFar();
     this.isDead = false; this.inputLocked = false; this.keys = {}; this.transitioning = false;
     this.camera.fov = this.baseFov; this.camera.updateProjectionMatrix();
@@ -834,11 +842,18 @@ class HorrorGame {
         if (it.charges <= 0) { inv.removeItem(it); hud.toast('The crucifix cracks'); } inv.emit('change');
       } else hud.toast('Nothing here to drive back');
     } else if (k === 'holywater') {
-      // sprinkled: the room is warded whether or not she is here; if she is, she is cast out
+      const W = CONFIG.ward, spray = () => this.audio.noise({ filter: 'highpass', f0: 3000, dur: 0.6, gain: 0.12, pink: true });
+      const used = () => { it.charges = Math.max(0, (it.charges || 1) - 1); if (it.charges <= 0) { inv.removeItem(it); hud.toast('The flask is empty'); } inv.emit('change'); };
+      // sprayed straight at her: she is held where she stands for two minutes
+      if (this.holyAimed(gh) && gh.bind(W.holyBind)) {
+        spray(); used(); this.fear.add(-18); this.cameraShake(0.15);
+        hud.toast('The holy water binds her. She cannot move for two minutes'); this.audio.say('[She shrieks, frozen in place]');
+        return;
+      }
+      // sprinkled: the room is warded whether or not she is here; if she is here but not hit, she is cast out
       if (this.isWarded(this.currentRoom)) { hud.toast('This room is already warded'); return; }
-      const cast = gh.inPlayerRoom() && gh.banish();
-      this.wardRoom(this.currentRoom, CONFIG.ward.holywater); inv.removeItem(it); this.fear.add(cast ? -14 : -6);
-      this.audio.noise({ filter: 'highpass', f0: 3000, dur: 0.6, gain: 0.12, pink: true });
+      const cast = gh.inPlayerRoom() && gh.state !== 'BOUND' && gh.banish();
+      this.wardRoom(this.currentRoom, W.holywater); used(); this.fear.add(cast ? -14 : -6); spray();
       hud.toast(cast ? 'The holy water burns her. She is gone from this room' : 'You sprinkle the holy water. She cannot enter this room for now');
     } else if (k === 'locket') {
       if (near && near < 10) { gh.stun(4); inv.removeItem(it); hud.toast('The locket crumbles to dust'); } else hud.toast('The locket stays cold');
@@ -857,6 +872,15 @@ class HorrorGame {
     } else if (k === 'fuse') hud.toast('It fits the fuse box in the cellar');
     else if (k === 'junk') this.dropSelected(true);
     else if (k === 'key') hud.toast('Use it on a lock');
+  }
+
+  // Holy water reaches her if she is awake, in this room, within range, roughly in front of you, nothing in between
+  holyAimed(gh) {
+    if (!gh.inPlayerRoom() || gh.state === 'DORMANT' || gh.state === 'BOUND' || gh.banishT > 0) return false;
+    const p = this.camera.position, d = dist2D(gh.x, gh.z, p.x, p.z);
+    if (d > CONFIG.ward.holyRange) return false;
+    const to = TMP.v1.set(gh.x - p.x, 0, gh.z - p.z).normalize(), f = TMP.v2.set(0, 0, -1).applyQuaternion(this.camera.quaternion); f.y = 0; f.normalize();
+    return (d < 1.6 || f.dot(to) > 0.8) && this.room.lineClear(p.x, p.z, gh.x, gh.z, 0.1);
   }
 
   dropSelected(throwIt) {
@@ -916,16 +940,15 @@ class HorrorGame {
       if (this.hud.invOpen) this.hud.renderPanel();
       this.paintVoiceStatus();
       if (this.micStatus) document.getElementById('mic-status-label').textContent = T(this.micStatus);
-      if (this.camStatus) document.getElementById('cam-status-label').textContent = T(this.camStatus);
       this.lastLvl = null;
     });
   }
 
   // ------------------------------------------------------------------------
-  // Microphone and bodycam (both optional; the game runs without them)
+  // Microphone (optional; the game runs without it). The game never asks for the camera.
   // ------------------------------------------------------------------------
   initHardware() {
-    const btnMic = document.getElementById('btn-toggle-mic'), btnCam = document.getElementById('btn-toggle-cam');
+    const btnMic = document.getElementById('btn-toggle-mic');
     btnMic.addEventListener('click', async () => {
       try {
         // raw microphone: the browser's auto gain, noise suppression and echo cancel would pump the level up and down
@@ -936,13 +959,6 @@ class HorrorGame {
         this.micBuf = new Float32Array(this.analyser.fftSize); this.micFloor = null; this.micSm = 0; this.micWarm = 0.9;
         this.micActive = true; btnMic.classList.add('active'); this.micStatus = 'Connected, live level'; document.getElementById('mic-status-label').textContent = T(this.micStatus);
       } catch (err) { console.warn('Microphone unavailable:', err); this.micStatus = 'Unavailable. Keyboard noise only'; document.getElementById('mic-status-label').textContent = T(this.micStatus); }
-    });
-    btnCam.addEventListener('click', async () => {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 480 }, height: { ideal: 360 } } });
-        const v = document.getElementById('webcam-stream'); v.srcObject = stream; v.style.display = 'block'; document.getElementById('cam-fallback').style.display = 'none';
-        this.camActive = true; btnCam.classList.add('active'); this.camStatus = 'Connected, night vision on'; document.getElementById('cam-status-label').textContent = T(this.camStatus);
-      } catch (err) { console.warn('Camera unavailable:', err); this.camStatus = 'Unavailable. Bodycam stays offline'; document.getElementById('cam-status-label').textContent = T(this.camStatus); }
     });
   }
 
@@ -1016,8 +1032,11 @@ class HorrorGame {
       if (typed && typed !== this.seed) this.newRun(typed); else this.ghost.reset();
       this.hud.hideModal($('start-menu')); this.menu.stop();
       if (this.testMode) { this.menu.dispose(); this.beginPlaying(); return; }
+      // the story is told once: after the opening has been seen, Play goes straight into the house
+      // (this click is the gesture pointer lock needs)
+      if (StoryFlag.seen()) { this.menu.dispose(); this.audio.startAmbience(); this.beginPlaying(); return; }
       // Menu -> opening cutscene -> a Begin button (it supplies the click that pointer lock needs) -> the night.
-      // The opening story is always told, with the narrator's voice; Skip, Space or Esc skip it.
+      // The first time, the opening story is told (narrated only if "Voice narration" is on); Skip, Space or Esc skip it.
       this.cinema.play('opening', {
         skippable: true, narrate: true, endButton: true, endLabel: 'Begin',
         onStart: () => this.audio.startAmbience(),
@@ -1041,8 +1060,9 @@ class HorrorGame {
     $('note-modal').addEventListener('click', () => this.hud.closeNote());
     // accessibility and voice switches apply at once (menu and pause both have them)
     $('menu-narr').checked = this.access.narration; if ($('pause-narr')) $('pause-narr').checked = this.access.narration;
-    Voice.setEnabled(this.access.narration);
-    ['menu-flash', 'menu-scares', 'menu-subs', 'menu-narr'].forEach(id => $(id).addEventListener('change', () => this.readAccess()));
+    if ($('menu-dlg')) $('menu-dlg').checked = this.access.dialogue;
+    Voice.setEnabled(this.access.narration); Voice.dialogue = this.access.dialogue;
+    ['menu-flash', 'menu-scares', 'menu-subs', 'menu-narr', 'menu-dlg'].filter(id => $(id)).forEach(id => $(id).addEventListener('change', () => this.readAccess()));
     const pn = $('pause-narr'); if (pn) pn.addEventListener('change', () => { $('menu-narr').checked = pn.checked; this.readAccess(); });
     const vol = $('menu-vol');
     if (vol) vol.addEventListener('input', () => { this.audio.setVolume(Number(vol.value) / 100); });
@@ -1085,9 +1105,9 @@ class HorrorGame {
   }
   readAccess() {
     const $ = id => document.getElementById(id);
-    this.access = { reduceFlashing: $('menu-flash').checked, reduceScares: $('menu-scares').checked, subtitles: $('menu-subs').checked, narration: $('menu-narr').checked };
-    Voice.setEnabled(this.access.narration);
-    try { localStorage.setItem('silentshadows.narration.v1', this.access.narration ? '1' : '0'); } catch (e) { /* storage blocked */ }
+    this.access = { reduceFlashing: $('menu-flash').checked, reduceScares: $('menu-scares').checked, subtitles: $('menu-subs').checked, narration: $('menu-narr').checked, dialogue: !!($('menu-dlg') && $('menu-dlg').checked) };
+    Voice.setEnabled(this.access.narration); Voice.dialogue = this.access.dialogue;
+    try { localStorage.setItem('silentshadows.narration.v2', this.access.narration ? '1' : '0'); localStorage.setItem('silentshadows.dialogue.v1', this.access.dialogue ? '1' : '0'); } catch (e) { /* storage blocked */ }
     const pn = $('pause-narr'); if (pn) pn.checked = this.access.narration;
   }
 }

@@ -37,6 +37,11 @@ const VoiceScript = {
     ['Run. The front door', 'urgency'], ['Faster, my friend', 'urgency'],
     // situational voice (warnings, urgency, distant whispers)
     ['How did you get in here', 'warning'], ['Shh. She is close', 'warning'], ['Run. Now. Do not look back', 'urgency'],
+    // the soft narrator (quiet moments): close, gentle, never theatrical
+    ['Breathe slowly', 'whisper'], ['It was nothing. Only the house', 'whisper'], ['The light was fading', 'narration'], ['A key, cold as a coin', 'narration'],
+    ['The bulbs hummed awake', 'narration'], ['The water held her', 'whisper'], ['Her stillness broke', 'warning'], ['Midnight. The house stopped', 'suspense'],
+    ['No one had opened these books', 'narration'], ['The kitchen still smelled', 'narration'], ['Someone had sat in that chair', 'whisper'],
+    ['A child\u2019s room', 'whisper'], ['The door. Only the door now', 'urgency'], ['Stay hidden. Let her pass', 'whisper'],
     ['Are you here to stay', 'whisper'], ['Papa, please. Do not leave', 'distress'], ['It is so cold', 'whisper'], ['I can hear you breathing', 'suspense']
   ],
   styleFor(src, who) {

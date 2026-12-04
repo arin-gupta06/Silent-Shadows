@@ -42,6 +42,21 @@ const STORY = {
     N11: [['NARRATOR', 'The air turned colder. She was close now, and getting closer.']],
     N12: [['NARRATOR', 'One by one, the lights began to die.']],
     N13: [['NARRATOR', 'And then Rowan heard her breathing, right behind.']],
+    // ---- the soft narrator: quiet moments, one line each, never over a chase ----
+    V01: [['NARRATOR', 'Breathe slowly. She listens for the smallest sound.']],
+    V02: [['NARRATOR', 'It was nothing. Only the house, remembering.']],
+    V03: [['NARRATOR', 'The light was fading. And the dark was patient.']],
+    V04: [['NARRATOR', 'A key, cold as a coin from a well. Somewhere, a lock was waiting.']],
+    V05: [['NARRATOR', 'The bulbs hummed awake. The dark did not leave. It only stepped back.']],
+    V06: [['NARRATOR', 'The water held her. For a little while, the house was still.']],
+    V07: [['NARRATOR', 'Her stillness broke. She was moving again.']],
+    V08: [['NARRATOR', 'Midnight. The house stopped pretending to sleep.']],
+    V09: [['NARRATOR', 'No one had opened these books in years. One of them had been read last week.']],
+    V10: [['NARRATOR', 'The kitchen still smelled faintly of bread. And of something sweeter, gone bad.']],
+    V11: [['NARRATOR', 'Someone had sat in that chair for a very long time.']],
+    V12: [['NARRATOR', 'A child\u2019s room. The bed was still made, the way she left it.']],
+    V13: [['NARRATOR', 'The door. Only the door now. Do not stop.']],
+    V14: [['NARRATOR', 'Stay hidden. Let her pass.']],
     // ---- electricity, weapons and the mission chain ----
     P01: [['DACRE', 'Lights. How wonderfully modern. Don\u2019t stand under them too long.'], ['ROWAN', 'Power\u2019s back. Some of it.']],
     P02: [['ROWAN', 'Dead. The whole house must run through one fuse box. The cellar.']],
@@ -80,7 +95,8 @@ const Narrator = {
   volume: 1,
   profiles: {
     // narrator: slow and a little low, a storyteller rather than an assistant
-    NARRATOR: { rate: 0.84, pitch: 0.92, vol: 1 }, DACRE: { rate: 0.92, pitch: 0.78, vol: 0.9, male: true },
+    // soft female storyteller: unhurried, a little breathy, never loud
+    NARRATOR: { rate: 0.82, pitch: 1.02, vol: 0.82, soft: true }, DACRE: { rate: 0.92, pitch: 0.78, vol: 0.9, male: true },
     ROWAN: { rate: 0.98, pitch: 1.05, vol: 0.85 }, ELSPETH: { rate: 0.9, pitch: 1.3, vol: 0.8 },
     'DR. VENN': { rate: 0.9, pitch: 0.7, vol: 0.9, male: true }, JOSIAH: { rate: 0.85, pitch: 0.5, vol: 0.95, male: true },
     THOMAS: { rate: 0.95, pitch: 1.35, vol: 0.8 }, MARGARET: { rate: 0.86, pitch: 1.0, vol: 0.8 }
@@ -102,6 +118,9 @@ const Narrator = {
     if (v.localService === false) s += 3;
     if (/desktop|espeak|robot/i.test(n)) s -= 10;
     if (prof && (prof.male ? this.isMale(v) : this.isFemale(v))) s += 5;
+    // the gentlest-sounding female voices first for the narrator (Edge natural voices, Google UK female, Indian female)
+    if (prof && prof.soft && /sonia|libby|maisie|emma|ava|aria|jenny|michelle|neerja|swara|google uk english female/i.test(n)) s += 4;
+    if (prof && prof.soft && this.isMale(v)) s -= 8;
     if (/^en[-_]GB/i.test(v.lang)) s += 2;          // an old English manor: a British voice suits it
     else if (/^en[-_]US/i.test(v.lang)) s += 1;
     return s;
@@ -248,7 +267,16 @@ class StoryDirector {
   }
 
   // ---- electricity, weapons, missions ----
-  onPower() { this.say('P01'); }
+  onPower() { this.say('P01'); this.soft('V05', 5); }
+  // a soft narrator line, once per night, only when nothing else is speaking and she is not chasing you
+  soft(id, delay) {
+    const g = this.game; if (!this.started || this.fired[id]) return;
+    g.tweens.after(delay || 0, () => { if (!g.isDead && g.ghost.state !== 'HUNT' && !g.cinema.active && !g.hud.radioBusy) this.say(id); }, 'story-' + id);
+  }
+  onFakeScare() { this.soft('V02', 3.5); }
+  onBind() { this.soft('V06', 2); }
+  onUnbind() { this.soft('V07', 0.5); }
+  onLowBattery() { this.soft('V03', 1); }
   onSwitchNoPower() { this.say('P02'); }
   onLightKilled() { this.say('P03'); }
   onWeapon(it) { if (it.id === 'pistol') this.say('W02'); else this.say('W01'); }
@@ -266,6 +294,7 @@ class StoryDirector {
     const g = this.game; g.hud.toast('Midnight'); g.fear.add(10); g.flickerLights(1.5);
     for (let i = 0; i < 6; i++) g.tweens.after(i * 1.3, () => { g.audio.tone({ type: 'sine', f0: 196, dur: 3, gain: 0.22, atk: 0.01 }); g.audio.tone({ type: 'sine', f0: 392, dur: 2.2, gain: 0.08 }); g.audio.tone({ type: 'triangle', f0: 587, f1: 580, dur: 1.6, gain: 0.04 }); });
     g.audio.say('[A bell tolls midnight]');
+    this.soft('V08', 8.5);
   }
 
   onRoom(id) {
@@ -279,12 +308,15 @@ class StoryDirector {
     // and Elspeth, far off, answers rooms that belong to her
     const E = { nursery: 'E02', cellar: 'E03', crypt: 'E01' }[id];
     if (E && this.once(E)) g.tweens.after(7 + g.rand() * 4, () => { if (g.currentRoom === id && g.ghost.state !== 'HUNT' && !g.hiding.active) this.forceSay(E); }, 'story-' + E);
+    // the narrator notices something about the room, quietly, after you have had a moment in it
+    const V = { library: 'V09', kitchen: 'V10', parlor: 'V11', bedroom: 'V12' }[id];
+    if (V && !this.fired[V]) g.tweens.after(14, () => { if (g.currentRoom === id) this.soft(V); }, 'story-in-' + V);
   }
   onGateLocked() { if (this.once('S004')) this.game.hud.say(STORY.lines.S004); }
   onGateUnlocked() { this.say('R14'); }
   onPickup(it) {
     const k = it.def.kind;
-    if (k === 'key' && ++this.keyCount === 1) this.say('R05');
+    if (k === 'key' && ++this.keyCount === 1) { this.say('R05'); this.soft('V04', 6); }
     else if (k === 'note') { this.noteCount++; if (this.noteCount === 1) this.say('R06'); else if (this.noteCount === 2) this.say('R07'); }
     else if (it.id === 'locket') this.say('R08'); else if (it.id === 'musicbox') this.say('R09');
     else if (k === 'weapon') this.onWeapon(it);
@@ -293,6 +325,9 @@ class StoryDirector {
   onHide() {
     this.say('T10');
     const g = this.game; if (g.ghost.inPlayerRoom() && g.ghost.presence() > 0.3) g.tweens.after(3, () => { if (g.hiding.active) this.say('E04'); }, 'story-e04');
+    // a soft voice in your ear, the first time you hide: breathe slowly; later, with her near: stay hidden
+    if (!this.fired.V01) g.tweens.after(5, () => { if (g.hiding.active) this.soft('V01'); }, 'story-v01');
+    else if (g.ghost.inPlayerRoom() && g.ghost.state !== 'DORMANT') g.tweens.after(1.5, () => { if (g.hiding.active && !this.fired.V14 && !g.hud.radioBusy) this.say('V14'); }, 'story-v14');
   }
   onHunt() {
     // the first time she sees you, the woman's voice drops its whisper
@@ -300,5 +335,6 @@ class StoryDirector {
     if (this.game.hasRelic) this.say('R17');
   }
   onEscaped() { this.say('T11'); }
+  onNearExit() { if (this.game.hasRelic) this.say('V13'); }
   onDeath() { this.game.hud.clearRadio(); this.game.audio.static(); }
 }

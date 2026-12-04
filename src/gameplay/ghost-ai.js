@@ -138,6 +138,7 @@ Object.assign(Ghost.prototype, {
       this.eyeColor.setHex(s === 'SUSPICIOUS' || s === 'SEARCH' ? 0xffb050 : 0xa8e8ff);
       if (s !== 'STUNNED') this.P.arms = 0;
       this.formTarget = (s === 'PATROL' || s === 'DORMANT') ? 0.85 : 1.2; if (s !== 'STUNNED' && s !== 'REPELLED') { this.P.crawl = 0; this.P.jaw = 0; this.P.scream = 0; }
+      if (s === 'BOUND') { this.eyeColor.setHex(0x6fb4ff); this.formTarget = 1.1; this.P.arms = 0.15; }   // held by the holy water: pale blue eyes, arms pinned
     }
   },
 
@@ -183,11 +184,11 @@ Object.assign(Ghost.prototype, {
   },
 
   startHunt() {
-    if (this.state === 'HUNT' || this.state === 'STUNNED' || this.state === 'REPELLED') return;
+    if (this.state === 'HUNT' || this.state === 'STUNNED' || this.state === 'REPELLED' || this.state === 'BOUND') return;
     this.checking = null; this.setState('HUNT');
     this.huntFx(this.tgId);
     const N = this.game.net; if (N && N.active && N.isHost) N.toAll('evt', { e: 'hunt', tg: this.tgId, r: this.roomId });
-    this.path = []; this.routeDoors = [];
+    this.path = []; this.routeDoors = []; this.trail = []; this.trailDirty = false;
   },
   // what a hunt starting feels like. Everyone hears her roar; the one she is after is told, and is afraid.
   huntFx(targetId) {
@@ -209,7 +210,7 @@ Object.assign(Ghost.prototype, {
 
   // ---- hearing ---------------------------------------------------------------
   hear(n) {
-    if (this.state === 'DORMANT' || this.state === 'STUNNED' || this.state === 'REPELLED' || this.scripted) return;
+    if (this.state === 'DORMANT' || this.state === 'STUNNED' || this.state === 'REPELLED' || this.state === 'BOUND' || this.scripted) return;
     // busy at a hiding place: what you hear from in there is judged by the hiding rules instead
     if (this.checking && this.state === 'SEARCH') return;
     // a warded room is closed to her: sounds made in there do not draw her in
@@ -253,6 +254,34 @@ Object.assign(Ghost.prototype, {
     g.screenFX.glitch(0.6); g.flickerLights(1.0); g.cameraShake(0.25);
     return true;
   },
+  // Holy water sprayed on her: she is held where she stands for sec seconds. She cannot move, see, hear
+  // or kill you while bound; you can walk right past her. Returns true if it took hold.
+  bind(sec, room) {
+    const g = this.game;
+    if (this.puppet) { if (this.state === 'DORMANT') return false; g.net.toHost('hit', { kind: 'holy', sec, r: room || g.currentRoom }); return true; }
+    if (this.state === 'DORMANT' || this.scripted || this.banishT > 0 || this.roomId !== (room || g.currentRoom)) return false;
+    if (this.checking) { this.checking.spot.ghostHere = false; this.checking = null; }
+    this.path = []; this.routeDoors = []; this.goal = null; this.trail = [];
+    this.setState('BOUND'); this.boundT = sec; this.boundWarned = false; this.stunCd = sec + 4;
+    this.sees = false; this.noticeT = 0; this.lastKnown = null;
+    g.audio.stun(); g.cameraShake(0.2); g.screenFX.pulse(0.6);
+    if (g.missions && g.missions.onGhostHit) g.missions.onGhostHit();
+    if (g.story && g.story.onBind) g.story.onBind();
+    return true;
+  },
+  tickBound(dt) {
+    const g = this.game;
+    this.boundT -= dt;
+    // she strains against it: a slow shiver through her, the head jerking now and then
+    this.dissolve = 0.12 + 0.08 * Math.sin(this.time * 3);
+    this.P.headTilt = Math.sin(this.time * 0.9) * 0.4; this.P.scream = this.boundT > 0 ? 0.25 + 0.2 * Math.max(0, Math.sin(this.time * 1.7)) : 0;
+    if (!this.boundWarned && this.boundT <= CONFIG.ward.holyWarn) { this.boundWarned = true; g.hud.toast('The holy water is wearing off'); }
+    if (this.boundT > 0) return;
+    this.dissolve = 0; this.P.scream = 0; this.P.jaw = 0;
+    if (this.inPlayerRoom()) g.audio.ghostRecover({ x: this.x, y: 1.6, z: this.z });
+    g.hud.toast('She breaks free of the holy water'); if (g.story && g.story.onUnbind) g.story.onUnbind();
+    this.setState('PATROL'); this.dwellT = 3; this.safeT = 10; this.lastKnown = null;
+  },
   tickBanish(dt) {
     this.banishT -= dt;
     this.dissolve = clamp(1 - this.banishT / 1.0, 0, 1);
@@ -279,7 +308,7 @@ Object.assign(Ghost.prototype, {
     this.routeDoors = []; this.doorStep = 0;
     if (roomId !== this.roomId) {
       const r = this.route(this.roomId, roomId);
-      if (!r) { this.goal = null; return false; }
+      if (!r) { this.goal = null; this.path = []; return false; }     // (no stale path left to keep walking)
       this.routeDoors = r;
       const d = this.game.world.doors[r[0]], a = d.approach;
       this.path = this.room.nav.findPath(this.x, this.z, a[0], a[1]);
@@ -294,10 +323,8 @@ Object.assign(Ghost.prototype, {
     const t = this.path[0], dx = t.x - this.x, dz = t.z - this.z, d = Math.hypot(dx, dz);
     const want = Math.atan2(dx, dz);
     this.yaw += angleDiff(this.yaw, want) * Math.min(1, dt * 6);
-    // while it can see you it moves in jerky bursts (stop-motion)
-    let mul = 1;
-    if (this.state === 'HUNT' && this.sees) { this.burstT += dt; const ph = this.burstT % 0.4; mul = ph < 0.22 ? 1.7 : 0; }
-    const step = speed * mul * (this.lightSlow || 1) * dt;
+    // steady pace (the stop-motion twitch is only in her body animation, never sudden 1.7x lunges at you)
+    const step = speed * (this.lightSlow || 1) * dt;
     if (d <= step + 0.05) { this.x = t.x; this.z = t.z; this.path.shift(); }
     else { this.x += (dx / d) * step; this.z += (dz / d) * step; }
     this.stepT = (this.stepT || 0) - dt;
@@ -416,6 +443,7 @@ Object.assign(Ghost.prototype, {
 
     if (this.relicChase) this.tickRelicChase(dt);
     if (this.state === 'DORMANT') { this.dormantT -= dt; if (this.dormantT <= 0 && g.isPlaying) { this.setState('PATROL'); this.dwellT = 0; } return; }
+    if (this.state === 'BOUND') { this.tickBound(dt); return; }   // held by holy water: no sight, no movement, no kills
     this.updateSight(dt);
     this.checkFlashlight();
 
@@ -439,6 +467,8 @@ Object.assign(Ghost.prototype, {
     const g = this.game, N = g.net, list = N && N.active ? N.targets() : [this.localTarget()];
     for (const t of list) {
       if (t.room !== this.roomId || t.hiding || dist2D(this.x, this.z, t.x, t.z) >= 1.15 || !this.room.lineClear(this.x, this.z, t.x, t.z, 0.1)) continue;
+      // she has to actually reach you, coming at you: brushing past, or with her back to you, is not a kill
+      if (Math.abs(angleDiff(this.yaw, Math.atan2(t.x - this.x, t.z - this.z))) > 1.3) continue;
       if (t.local) g.scares.death('ghost'); else N.killPeer(t.id, 'ghost');
     }
   },
@@ -460,7 +490,7 @@ Object.assign(Ghost.prototype, {
   checkFlashlight() {
     const g = this.game;
     // the beam only has the strength to stun while the battery can pay for it
-    if (!g.flashlightOn || g.battery < CONFIG.beam.cost || !this.group.visible || this.stunCd > 0 || this.state === 'STUNNED' || this.state === 'DORMANT') return;
+    if (!g.flashlightOn || g.battery < CONFIG.beam.cost || !this.group.visible || this.stunCd > 0 || this.state === 'STUNNED' || this.state === 'DORMANT' || this.state === 'BOUND') return;
     if (this.distToPlayer() > 9) return;
     const d = TMP.v1.set(this.x - g.camera.position.x, 1.5 - g.camera.position.y, this.z - g.camera.position.z).normalize();
     const f = TMP.v2.set(0, 0, -1).applyQuaternion(g.camera.quaternion);
@@ -480,6 +510,7 @@ Object.assign(Ghost.prototype, {
 
   stun(sec) {
     const g = this.game;
+    if (this.state === 'BOUND') return;                  // a short stun must not cut a holy-water binding short
     this.prevState = this.state === 'STUNNED' ? this.prevState : this.state;
     this.setState('STUNNED'); this.stunT = sec; this.stunCd = sec + 6;
     this.P.scream = 1; this.P.jaw = 0.8; this.P.arms = 0.4;
@@ -494,7 +525,7 @@ Object.assign(Ghost.prototype, {
     const g = this.game, R = CONFIG.weapons.resist, N = g.net;
     if (this.puppet) { if (this.state === 'DORMANT' || !this.inPlayerRoom()) return false; N.toHost('hit', { kind, sec, r: g.currentRoom }); g.fear.add(-6); return true; }
     if (this.state === 'DORMANT' || this.scripted || this.roomId !== (room || g.currentRoom)) return false;
-    if (this.state === 'STUNNED' || this.state === 'REPELLED') return 'reeling';
+    if (this.state === 'STUNNED' || this.state === 'REPELLED' || this.state === 'BOUND') return 'reeling';
     const dur = Math.max(R.min, sec * (1 - this.wResist));
     this.wResist = Math.min(R.max, this.wResist + R.gain);
     if (kind === 'crowbar' || kind === 'flare') this.repel(dur); else this.stun(dur);
@@ -514,6 +545,7 @@ Object.assign(Ghost.prototype, {
   },
   // Crucifix / locket: it recoils and flees
   repel(sec) {
+    if (this.state === 'BOUND') return;
     this.setState('REPELLED'); this.repelT = sec; this.stunCd = sec + 4;
     this.game.audio.stun(); this.P.scream = 0.7; this.P.arms = 0.2;
     const pts = this.room.waypoints; let best = pts[0], bd = -1;
@@ -584,20 +616,48 @@ Object.assign(Ghost.prototype, {
     this.P.jaw = this.sees ? 1 : 0.35; this.P.headTilt = this.sees ? 0.45 : this.P.headTilt;
     this.repathT -= dt;
     this.huntT += dt;
-    const ramp = 1 + clamp(this.huntT / CONFIG.chase.huntRamp, 0, 1) * CONFIG.chase.maxBoost;
-    const speed = this.cfg.hunt * (1 + g.stage * 0.05) * ramp * (g.midnight ? CONFIG.midnight.speed : 1);
+    const C = CONFIG.chase, ramp = 1 + clamp(this.huntT / C.huntRamp, 0, 1) * C.maxBoost;
+    // never faster than most of your sprint: running always gets you away
+    const speed = Math.min(CONFIG.player.sprint * C.maxSpeed, this.cfg.hunt * (1 + g.stage * 0.05) * ramp * (g.midnight ? CONFIG.midnight.speed : 1));
     this.huntSpeedNow = speed;
     const lk = this.lastKnown;
     if (!lk) { this.beginSearch(8); return; }
+    // she follows where you actually walked: while she can see you, and for a moment after she loses you
+    if (this.sees || this.lostT < C.trailFor) this.recordTrail();
     if (this.inTargetRoom() && this.sees) {
-      if (this.repathT <= 0) { this.path = this.room.nav.findPath(this.x, this.z, this.px(), this.pz()); this.routeDoors = []; this.goal = { room: this.roomId, x: this.px(), z: this.pz() }; this.repathT = 0.3; }
+      this.routeDoors = []; this.goal = { room: this.roomId, x: this.px(), z: this.pz() };
+      // nothing in the way: she comes straight at where you are now (never at where you were a moment ago)
+      if (this.room.lineClear(this.x, this.z, this.px(), this.pz(), 0.3)) { this.path = [{ x: this.px(), z: this.pz() }]; this.repathT = 0; }
+      else if (this.repathT <= 0) { this.path = this.room.nav.findPath(this.x, this.z, this.px(), this.pz()); this.repathT = 0.25; }
       this.moveAlong(dt, speed);
+      this.trailDirty = true;
+    } else if (this.inTargetRoom() && lk.room === this.roomId && this.trail.length) {
+      // lost sight of you in this room (behind furniture, round a corner): she walks your footsteps, she does not cut through
+      if (this.trailDirty) { this.path = this.trailPath(); this.trailDirty = false; }
+      if (this.moveAlong(dt, speed) && this.lostT >= C.trailFor) { this.trail = []; this.beginSearch(12); }
     } else {
       if (!this.goal || this.repathT <= 0) { this.goTo(lk.room, lk.x, lk.z); this.repathT = 0.8; }
       const r = this.followRoute(dt, speed);
       if (r === 'arrived' || r === 'failed') this.beginSearch(12);
     }
     if (this.lostT > 7) this.beginSearch(12);
+  },
+
+  // Breadcrumbs of the target's real path in her room (only what she saw, or just after)
+  recordTrail() {
+    const t = this.trail || (this.trail = []), last = t[t.length - 1], x = this.px(), z = this.pz(), room = this.tg.room;
+    if (room !== this.roomId) return;
+    if (last && last.room !== room) t.length = 0;
+    if (!t.length || dist2D(t[t.length - 1].x, t[t.length - 1].z, x, z) > 0.6) { t.push({ room, x, z }); if (t.length > 60) t.shift(); this.trailDirty = true; }
+  },
+  // her path along the trail: to the nearest breadcrumb she can reach, then every one after it
+  trailPath() {
+    const t = (this.trail || []).filter(p => p.room === this.roomId); if (!t.length) return [];
+    let best = 0, bd = 1e9;
+    t.forEach((p, i) => { const d = dist2D(p.x, p.z, this.x, this.z); if (d < bd) { bd = d; best = i; } });
+    const rest = t.slice(best + 1).map(p => ({ x: p.x, z: p.z })), first = t[best];
+    const lead = this.room.lineClear(this.x, this.z, first.x, first.z, 0.3) ? [{ x: first.x, z: first.z }] : this.room.nav.findPath(this.x, this.z, first.x, first.z);
+    return lead.concat(rest);
   },
 
   // ---- SEARCH: looks around, then checks hiding places -----------------------------

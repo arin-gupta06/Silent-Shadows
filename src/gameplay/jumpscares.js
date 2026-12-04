@@ -50,7 +50,7 @@ class Jumpscares {
   ghostNear() {
     const g = this.game, gh = g.ghost;
     if (g.net && g.net.active) return false;                  // co-op: no scripted body scares, there is one real ghost for everyone
-    if (gh.state === 'DORMANT' || gh.state === 'HUNT' || gh.scripted || gh.banishT > 0) return false;
+    if (gh.state === 'DORMANT' || gh.state === 'HUNT' || gh.state === 'BOUND' || gh.scripted || gh.banishT > 0) return false;
     if (g.isWarded(g.currentRoom)) return false;              // she cannot show herself in a warded room
     return gh.inPlayerRoom() || gh.hopsToPlayer() === 1;
   }
@@ -71,10 +71,13 @@ class Jumpscares {
     if (g.isDead || g.hasWon || g.god) return;
     g.isDead = true; g.inputLocked = true; g.interact.cancelPending(); g.audio.setChase(false);
     if (g.hiding.active) { g.hud.setHidden(false); }
+    const real = { room: g.ghost.roomId, x: g.ghost.x, z: g.ghost.z };
     const gh = this.beginScript(true);
     gh.formTarget = 2; gh.form = 2; gh.eyeColor.setHex(0xff2020); gh.setState('HUNT'); gh.setPose({ jaw: 0.2, arms: 0.8 });
     gh.groundY = type === 'trap' ? -0.2 : 0;
-    const p = type === 'ceiling' ? { x: g.camera.position.x, z: g.camera.position.z + 0.01, d: 0 } : this.inFrontOfPlayer(1.15);
+    // she kills you from where she really is (the camera turns to her); she is never moved round in front of you
+    const cp = g.camera.position, closeBy = real.room === g.currentRoom && dist2D(real.x, real.z, cp.x, cp.z) < 2.2;
+    const p = type === 'ceiling' ? { x: cp.x, z: cp.z + 0.01, d: 0 } : closeBy ? { x: real.x, z: real.z } : this.inFrontOfPlayer(1.15);
     const toCam = Math.atan2(g.camera.position.x - p.x, g.camera.position.z - p.z);
     gh.place(p.x, p.z, toCam, gh.groundY);
     gh.group.visible = true;
@@ -288,6 +291,7 @@ Object.assign(Jumpscares.prototype, {
   // she comes for you from wherever she is: no appearing in the hall out of nothing
   exitGhost(x, z) {
     const g = this.game, gh = g.ghost; if (gh.scripted) this.endScript(false);
+    if (gh.state === 'BOUND') return;                    // the holy water still holds her: the way out is clear
     gh.state = 'NONE'; gh.dormantT = 0; gh.setState('PATROL');
     if (gh.refreshTarget) gh.refreshTarget();
     gh.lastKnown = { room: 'corridor', x, z, t: g.clockT };

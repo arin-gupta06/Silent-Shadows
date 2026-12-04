@@ -143,7 +143,8 @@ class Cinema {
         // narrate: only the story narrator is voiced, always (the opening). Otherwise every speaker, when narration is on.
         const narrateOnly = this.opts && this.opts.narrate;
         if (!cap.said && !ctx.silent && (!narrateOnly || cap.who === 'NARRATOR')) {
-          cap.said = true; Voice.enabled = narrateOnly ? true : !!this.game.access.narration;
+          // the "Voice narration" switch is always obeyed: off means the story is read as captions only
+          cap.said = true; Voice.enabled = !!this.game.access.narration;
           // the voice takes its place in the caption's window: it must start within the first 40%, and is sped up at most 10% to finish inside it
           const win = Math.max(1, cap.t1 - cap.t0);
           // narrator mode: each caption owns its line. It cuts off a line that overran instead of waiting

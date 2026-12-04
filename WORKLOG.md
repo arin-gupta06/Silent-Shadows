@@ -56,3 +56,17 @@
 ### Not done (needs a key and ears)
 - No real voice has been generated or heard. Voice ids in `voice/voice-config.json` are empty.
 - Audio tags other than `[whispers]` / `[worried]` are unverified; the Azure path is untested against the live service.
+
+## Ghost chase, holy water, bug sweep
+- Chase speed: hunt 2.9 / 3.4 / 3.9 m/s (Easy / Normal / Nightmare), +20% over a long chase (was +50%), hard cap 85% of sprint (4.9 m/s). The 1.7x stop-motion lunges are gone (the twitch stays in the animation only).
+- Pursuit: with a clear line she goes straight at where you are now (was a path to where you were up to 0.3 s ago). Out of sight she follows your real footsteps (trail breadcrumbs, recorded while seen and 2 s after), not a shortcut.
+- Kills: she must reach you coming at you (facing within ~75 degrees). The death scene keeps her where she really is and turns the camera to her (it used to teleport her in front of you).
+- Holy water: 2 uses. Sprayed at her (within 6 m, in front, clear line) she is BOUND for 120 s: no movement, sight, hearing or kills; stuns and weapons cannot shorten it; a toast 15 s before she breaks free. Sprinkled elsewhere it wards the room as before. Co-op: relayed to the host as hit kind "holy".
+- Bugs fixed: revive used a stale banish room; a failed route left a stale path; story cutscenes ignored the "Voice narration" switch; the opening replayed every game (now first time only, as requested); 91 untranslated Hinglish strings (multiplayer, narrator voice).
+- Tests: new tools/ghost-test.js 10/10. request 20/20, rules 15/15, features 31/31, voice 27/27, i18n 0 missing, server, smoke, systems, layout clean.
+
+## Jumpscares that are not the ghost, soft narrator voice
+- src/gameplay/fake-scares.js (FakeScares): face flash, hanged figure dropping from the ceiling, doll whose head turns when looked at, handprints slamming onto the wall, crows. Props built once and compiled in warmup; cleared on room change; the real ghost is never moved. Scheduled by ScareDirector (never during a hunt, not in co-op); face is off with Reduce flashing / Reduce scares. Debug panel group "Jumpscares (not the ghost)".
+- Soft narrator lines V01-V14 (hiding, low battery, first key, power, holy water bind / release, midnight, room details, near the exit, after a fake scare), with whisper / narration styles, Hinglish and Devanagari. Browser fallback prefers gentle female voices (Sonia, Libby, Emma, Ava, Aria, Jenny, Neerja, Swara), rate 0.82, volume 0.82. Studio "narration" style softened (style 0.18, speed 0.93).
+- Voice settings: the narrator and Elspeth are voiced by default (narration.v2); character conversation (Dacre, Rowan) is text only unless "Voice character dialogue" is on (dialogue.v1).
+- Tests: new tools/fake-scares-test.js 7/7; request 21/21, ghost 10/10, features 31/31, rules 15/15, voice 27/27 (run alone), i18n 0 missing, smoke, systems, server.

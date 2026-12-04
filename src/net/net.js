@@ -238,6 +238,7 @@ const Net = {
   },
   onHit(d) {
     const gh = this.game.ghost;
+    if (d.kind === 'holy') { gh.bind(Math.min(CONFIG.ward.holyBind + 5, Math.max(1, +d.sec || 1)), d.r); return; }
     if (d.kind === 'beam') { if (gh.roomId === d.r && gh.state !== 'DORMANT' && gh.state !== 'STUNNED') gh.stun(Math.min(4, Math.max(0.5, d.sec || 1))); }
     else gh.weaponHit(d.kind, Math.min(8, Math.max(0.5, d.sec || 2)), d.r);
   },

@@ -83,7 +83,8 @@ const srv = http.createServer((req, res) => {
     gh.huntT = 60; gh.tickHunt(0.05); const late = gh.huntSpeedNow;
     gh.aiEnabled = false;
     const P = CONFIG.player;
-    return { ok: late >= start * 1.45 && mid > start * 1.2 && late < start * 1.55, startMps: +start.toFixed(2), after15s: +mid.toFixed(2), after60s: +late.toFixed(2), playerWalk: P.walk, playerSprint: P.sprint, sprintSeconds: +(1 / P.sprintDrain).toFixed(1) };
+    // +20% over a long chase, and never more than 85% of your sprint: running always gets you away
+    return { ok: late >= start * 1.18 && mid > start * 1.05 && late <= Math.min(start * 1.21, P.sprint * 0.85) + 1e-6, startMps: +start.toFixed(2), after15s: +mid.toFixed(2), after60s: +late.toFixed(2), playerWalk: P.walk, playerSprint: P.sprint, sprintSeconds: +(1 / P.sprintDrain).toFixed(1) };
   });
   // 4. The beam costs battery and the ghost resists
   await T('stun costs 12% and fades', () => {

@@ -34,7 +34,7 @@ const gen = (srv, cfg, args) => new Promise(res => { const c = cp.spawn(process.
     page.on('pageerror', e => page.errs.push('PAGEERR ' + e.message));
     if (opts.noManifest) await page.route('**/assets/voice/manifest.json', r => r.fulfill({ status: 404, body: '' }));
     // spoken narration is off by default now; this suite tests the voice, so it opts in like a player would in Options
-    await page.addInitScript(l => { localStorage.setItem('silentshadows.storySeen.v1', '1'); if (!sessionStorage.getItem('narrSet')) { sessionStorage.setItem('narrSet', '1'); localStorage.setItem('silentshadows.narration.v1', '1'); } if (l) localStorage.setItem('silentshadows.lang.v1', l); }, opts.lang || null);
+    await page.addInitScript(l => { localStorage.setItem('silentshadows.storySeen.v1', '1'); if (!sessionStorage.getItem('narrSet')) { sessionStorage.setItem('narrSet', '1'); localStorage.setItem('silentshadows.narration.v1', '1'); localStorage.setItem('silentshadows.narration.v2', '1'); localStorage.setItem('silentshadows.dialogue.v1', '1'); } if (l) localStorage.setItem('silentshadows.lang.v1', l); }, opts.lang || null);
     await page.goto('http://localhost:8783/'); await page.waitForTimeout(3500);
     return page;
   };

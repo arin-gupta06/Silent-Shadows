@@ -13,7 +13,7 @@ const ITEM_DEFS = {
   battery:    { name: 'Battery', kind: 'battery', desc: 'Restores the flashlight. Press R to use.' },
   lighter:    { name: 'Lighter', kind: 'lighter', desc: 'A small flame for when the flashlight dies. R toggles it.' },
   crucifix:   { name: 'Iron Crucifix', kind: 'crucifix', charges: 2, desc: 'Hold it up to her and she is cast out of the room. She cannot come back in for a while. Two uses.' },
-  holywater:  { name: 'Holy Water', kind: 'holywater', color: 0x9ac8e8, desc: 'A small blessed flask. Sprinkle it and she cannot enter this room for a while. If she is here, she is cast out. One use.' },
+  holywater:  { name: 'Holy Water', kind: 'holywater', color: 0x9ac8e8, charges: 2, desc: 'A blessed flask. Spray it straight at her and she is frozen where she stands for two minutes. Sprinkle it anywhere else and she cannot enter this room for a while. Two uses.' },
   musicbox:   { name: 'Music Box', kind: 'musicbox', desc: 'Wind it and set it down. Something will go to listen.' },
   mirror:     { name: 'Mirror Shard', kind: 'mirror', charges: 3, desc: 'Shows where it is, for a moment. Three uses.' },
   fuse:       { name: 'Fuse', kind: 'fuse', desc: 'Fits the fuse box in the cellar.' },
