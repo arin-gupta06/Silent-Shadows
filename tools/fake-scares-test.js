@@ -20,7 +20,7 @@ const srv = http.createServer((req, res) => {
   await page.addInitScript(() => localStorage.setItem('silentshadows.storySeen.v1', '1'));
   await page.goto('http://localhost:8787/'); await page.waitForTimeout(3500);
   await page.evaluate(() => { __game.testMode = true; });
-  await page.click('#btn-play-game'); await page.waitForTimeout(1200);
+  await page.click('#btn-start'); await page.click('#btn-play-game'); await page.waitForTimeout(1200);
   await page.evaluate(() => {
     const g = __game; g.god = true; g.director.update = () => {}; g.story.started = false; g.hud.clearRadio(); g.tweens.cancelAll();
     window.sim = (sec, dt) => { dt = dt || 1 / 60; for (let t = 0; t < sec; t += dt) g.step(dt); };

@@ -23,7 +23,7 @@ const srv = http.createServer((req, res) => {
   };
   await page.goto('http://localhost:8786/'); await page.waitForTimeout(3500);
   await page.evaluate(() => { __game.testMode = true; });
-  await page.click('#btn-play-game'); await page.waitForTimeout(1200);
+  await page.click('#btn-start'); await page.click('#btn-play-game'); await page.waitForTimeout(1200);
   await page.evaluate(() => {
     const g = __game; if (g.cinema.active) g.cinema.finish(true, true);
     g.isPlaying = true; g.director.update = () => {}; g.story.started = false; g.hud.clearRadio();

@@ -34,6 +34,7 @@ Object.assign(Ghost.prototype, {
   // phase 1: she starts coming, tracking your last position in pulses that get faster
   // phase 2: full hunt
   beginRelicChase() {
+    if (!this.aiEnabled) return;                 // multiplayer: a player is the ghost, nothing chases on its own
     const g = this.game, W = WORLD_DATA;
     this.relicChase = true; this.relicT = 0; this.relicPhase = 0; this.relicFlags = {}; this.relicPulseT = 0;
     // start in the room farthest from the player
@@ -184,6 +185,7 @@ Object.assign(Ghost.prototype, {
   },
 
   startHunt() {
+    if (!this.aiEnabled) return;                 // a puppet (or the ghost player's body) only hunts when its player says so
     if (this.state === 'HUNT' || this.state === 'STUNNED' || this.state === 'REPELLED' || this.state === 'BOUND') return;
     this.checking = null; this.setState('HUNT');
     this.huntFx(this.tgId);
@@ -245,7 +247,7 @@ Object.assign(Ghost.prototype, {
   // room furthest from you and stays quiet for a while; the ward keeps her out of this room.
   banish(room) {
     const g = this.game; this.banishRoom = room || g.currentRoom;
-    if (this.puppet) { if (this.state === 'DORMANT') return false; g.net.toHost('banish', { r: this.banishRoom }); return true; }
+    if (this.puppet) { if (this.state === 'DORMANT' || this.roomId !== this.banishRoom) return false; g.net.toGhost('banish', { r: this.banishRoom }); return true; }
     if (this.banishT > 0 || this.scripted || this.state === 'DORMANT') return false;
     if (this.checking) { this.checking.spot.ghostHere = false; this.checking = null; }
     this.setState('REPELLED'); this.repelT = 99; this.path = []; this.routeDoors = []; this.goal = null;
@@ -258,7 +260,7 @@ Object.assign(Ghost.prototype, {
   // or kill you while bound; you can walk right past her. Returns true if it took hold.
   bind(sec, room) {
     const g = this.game;
-    if (this.puppet) { if (this.state === 'DORMANT') return false; g.net.toHost('hit', { kind: 'holy', sec, r: room || g.currentRoom }); return true; }
+    if (this.puppet) { if (this.state === 'DORMANT' || this.roomId !== (room || g.currentRoom)) return false; g.net.toGhost('hit', { kind: 'holy', sec, r: room || g.currentRoom }); return true; }
     if (this.state === 'DORMANT' || this.scripted || this.banishT > 0 || this.roomId !== (room || g.currentRoom)) return false;
     if (this.checking) { this.checking.spot.ghostHere = false; this.checking = null; }
     this.path = []; this.routeDoors = []; this.goal = null; this.trail = [];
@@ -492,9 +494,10 @@ Object.assign(Ghost.prototype, {
     // the beam only has the strength to stun while the battery can pay for it
     if (!g.flashlightOn || g.battery < CONFIG.beam.cost || !this.group.visible || this.stunCd > 0 || this.state === 'STUNNED' || this.state === 'DORMANT' || this.state === 'BOUND') return;
     if (this.distToPlayer() > 9) return;
-    const d = TMP.v1.set(this.x - g.camera.position.x, 1.5 - g.camera.position.y, this.z - g.camera.position.z).normalize();
+    const c = g.camera.position, d = TMP.v1.set(this.x - c.x, 1.5 - c.y, this.z - c.z).normalize();
     const f = TMP.v2.set(0, 0, -1).applyQuaternion(g.camera.quaternion);
-    if (f.dot(d) > 0.94 && this.room.lineClear(this.x, this.z, this.px(), this.pz(), 0.1)) this.beamStun();
+    // the beam is the local player's: test the line from this camera (in co-op her target may be someone else)
+    if (f.dot(d) > 0.94 && this.room.lineClear(this.x, this.z, c.x, c.z, 0.1)) this.beamStun();
   },
 
   // A stun from the flashlight burns battery, and each one makes the next weaker
@@ -504,7 +507,7 @@ Object.assign(Ghost.prototype, {
     const dur = Math.max(B.minStun, this.cfg.stun * (1 - this.resist));
     this.resist = Math.min(B.resistMax, this.resist + B.resistGain);
     g.hud.toast(g.battery < B.cost ? 'The beam is nearly spent' : 'The beam burns through the battery');
-    if (this.puppet) { g.net.toHost('hit', { kind: 'beam', sec: dur, r: g.currentRoom }); this.stunCd = dur + 6; g.audio.stun(); g.cameraShake(0.2); }
+    if (this.puppet) { g.net.toGhost('hit', { kind: 'beam', sec: dur, r: g.currentRoom }); this.stunCd = dur + 6; g.audio.stun(); g.cameraShake(0.2); }
     else this.stun(dur);
   },
 
@@ -523,7 +526,7 @@ Object.assign(Ghost.prototype, {
   // Each hit makes the next weaker for a while. Returns true on effect, 'reeling' if already reeling.
   weaponHit(kind, sec, room) {
     const g = this.game, R = CONFIG.weapons.resist, N = g.net;
-    if (this.puppet) { if (this.state === 'DORMANT' || !this.inPlayerRoom()) return false; N.toHost('hit', { kind, sec, r: g.currentRoom }); g.fear.add(-6); return true; }
+    if (this.puppet) { if (this.state === 'DORMANT' || !this.inPlayerRoom()) return false; N.toGhost('hit', { kind, sec, r: g.currentRoom }); g.fear.add(-6); return true; }
     if (this.state === 'DORMANT' || this.scripted || this.roomId !== (room || g.currentRoom)) return false;
     if (this.state === 'STUNNED' || this.state === 'REPELLED' || this.state === 'BOUND') return 'reeling';
     const dur = Math.max(R.min, sec * (1 - this.wResist));

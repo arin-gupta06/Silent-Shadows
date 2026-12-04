@@ -5,7 +5,9 @@
 // effects (footsteps, chase music, flickers when she steps into your room) played on your side.
 // ==========================================================================
 Object.assign(Ghost.prototype, {
-  setRole(isHost) { this.puppet = !isHost; this.aiEnabled = !!isHost; this.snap = null; this._chase = false; },
+  // Multiplayer has no AI ghost. On the ghost player's screen this body follows their camera (GhostPlayer);
+  // on every hunter's screen it is a puppet that follows the ghost player's snapshots.
+  setRole(isGhostPlayer) { this.puppet = !isGhostPlayer; this.aiEnabled = false; this.snap = null; this._chase = false; this.scripted = false; this.hiddenByScript = !!isGhostPlayer; },
 
   snapshot() {
     const P = this.P, q = v => Math.round(v * 100) / 100;

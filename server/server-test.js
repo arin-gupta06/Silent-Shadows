@@ -41,13 +41,30 @@ httpServer.listen(0, '127.0.0.1', async () => {
     b.say({ t: 'avatar', avatar: host.last('lobby').players.find(p => p.host).avatar }); await wait(60);
     ok(new Set(host.last('lobby').players.map(p => p.avatar)).size === 4, 'a taken avatar cannot be chosen');
 
+    // roles and voice: one ghost, everyone else hunts, and every microphone must be on
+    const bId = b.last('joined').you;
+    ok(host.last('lobby').players.every(p => p.role === 'hunter' && p.voice === false), 'everyone starts as a hunter with voice off');
+    host.say({ t: 'start', seed: 'X' }); await wait(60);
+    ok(!host.last('start') && host.last('error') && /ghost/i.test(host.last('error').msg), 'cannot start without a ghost');
+    b.say({ t: 'role', role: 'ghost' }); await wait(60);
+    ok(host.last('lobby').players.find(p => p.id === bId).role === 'ghost', 'a player can choose to be the ghost');
+    c.say({ t: 'role', role: 'ghost' }); await wait(60);
+    ok(c.last('error') && /already the ghost/i.test(c.last('error').msg) && host.last('lobby').players.filter(p => p.role === 'ghost').length === 1, 'only one ghost at a time');
+    host.say({ t: 'start', seed: 'X' }); await wait(60);
+    ok(!host.last('start') && /voice/i.test(host.last('error').msg), 'cannot start until every microphone is on');
+    [host, b, c, d].forEach(w => w.say({ t: 'voice', on: true })); await wait(80);
+    ok(host.last('lobby').players.every(p => p.voice), 'voice state reaches the lobby');
+
     b.say({ t: 'start', seed: 'HACK' }); await wait(60);
     ok(!host.last('start'), 'only the host can start');
     host.say({ t: 'start', seed: 'abc 123!' }); await wait(80);
     const st = c.last('start'); ok(st && st.seed === 'ABC123' && st.players.length === 4, 'host starts: everyone gets the same cleaned seed');
+    ok(st && st.ghost === bId, 'the start message names the ghost player');
+    c.say({ t: 'role', role: 'ghost' }); await wait(60);
+    ok(host.last('lobby').players.find(p => p.id === bId).role === 'ghost', 'roles are locked during a night');
 
     // relays
-    const hostId = j.you, bId = b.last('joined').you;
+    const hostId = j.you;
     b.say({ t: 'relay', to: 'all', k: 'pos', d: { x: 1 } }); await wait(60);
     const m = host.inbox.filter(x => x.t === 'm' && x.k === 'pos')[0];
     ok(m && m.from === bId && m.d.x === 1, 'relay to all carries the sender id');
@@ -76,8 +93,17 @@ httpServer.listen(0, '127.0.0.1', async () => {
     const late = await client(port); late.say({ t: 'join', code, name: 'Late' }); await wait(60);
     ok(late.last('error') && /No room/i.test(late.last('error').msg), 'a closed room can no longer be joined');
 
+    // a two-player night: the ghost leaving ends it for the hunter
+    const h2 = await client(port); h2.say({ t: 'create', name: 'Hana' }); await wait(60);
+    const code2 = h2.last('joined').code, g2 = await client(port); g2.say({ t: 'join', code: code2, name: 'Gus' }); await wait(60);
+    g2.say({ t: 'role', role: 'ghost' }); h2.say({ t: 'voice', on: true }); g2.say({ t: 'voice', on: true }); await wait(60);
+    h2.say({ t: 'start', seed: 'TWO' }); await wait(60);
+    ok(h2.last('start') && g2.last('start') && g2.last('start').ghost === g2.last('joined').you, 'two players are enough: one ghost, one hunter');
+    g2.close(); await wait(150);
+    ok(h2.last('closed') && /ghost left/i.test(h2.last('closed').reason), 'the ghost leaving ends the night');
+
     // static files: the game is served, the server code and secrets are not
-    const get = p => new Promise(r => require('http').get({ port, path: p }, res => { res.resume(); r(res.statusCode); }));
+    const get = p => new Promise(r => require('http').get({ host: '127.0.0.1', port, path: p }, res => { res.resume(); r(res.statusCode); }));
     ok(await get('/') === 200, 'serves index.html');
     ok(await get('/src/game.js') === 200, 'serves game scripts');
     ok(await get('/server/server.js') === 404, 'does not serve server code');

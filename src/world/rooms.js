@@ -158,9 +158,11 @@ Object.assign(World.prototype, {
     const mob = new THREE.Group(); mob.position.set(-2.6, 2.3, -3.9); room.group.add(mob);
     for (let i = 0; i < 4; i++) { const s = new THREE.Mesh(Cache.geo('mob', () => new THREE.SphereGeometry(0.06, 8, 6)), pale); s.position.set(Math.cos(i * 1.57) * 0.3, -0.25 - (i % 2) * 0.1, Math.sin(i * 1.57) * 0.3); mob.add(s); }
     room.updaters.push((dt) => { mob.rotation.y += dt * 0.5; });
-    this.addLight(room, 0xb090ff, 1.3, 8, 0, 1.4, 3.5, { amp: 0.15, speed: 3 });
-    this.addBox(room, wood, 0.5, 0.6, 0.5, 0.3, 0.3, 3.9, true);
-    this.addMesh(room, Cache.geo('lampn', () => new THREE.SphereGeometry(0.12, 10, 8)), new THREE.MeshBasicMaterial({ color: 0xc0a0ff }), 0.3, 0.72, 3.9);
+    // night lamp on a small table in the south-east corner. (It used to stand right inside the door from the
+    // library, on the spot you arrive at, and its collider trapped anyone who walked in.)
+    this.addLight(room, 0xb090ff, 1.3, 8, 2.4, 1.4, 3.9, { amp: 0.15, speed: 3 });
+    this.addBox(room, wood, 0.5, 0.6, 0.5, 2.9, 0.3, 4.45, true);
+    this.addMesh(room, Cache.geo('lampn', () => new THREE.SphereGeometry(0.12, 10, 8)), new THREE.MeshBasicMaterial({ color: 0xc0a0ff }), 2.9, 0.72, 4.45);
     this.addPainting(room, -3.93, 1.7, -3.2, Math.PI / 2, 0.6, 0.8, 1);
     this.addPaperGhosts(room);
     room.lightLevel = 0.35;

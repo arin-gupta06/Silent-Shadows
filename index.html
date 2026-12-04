@@ -61,6 +61,13 @@
     <div class="obj-banner" id="obj-banner"></div>
     <div class="threat-alert" id="threat-alert" role="alert"></div>
     <div id="mp-team"></div>
+    <!-- playing the ghost (multiplayer): status, what she hears, and her four powers -->
+    <div id="gp-hud">
+      <div id="gp-status" aria-live="polite"></div>
+      <div id="gp-pings" aria-live="polite"></div>
+      <div id="gp-bar"></div>
+      <p id="gp-help"></p>
+    </div>
     <div id="mp-enter"><span data-i18n>Click the house to take control</span></div>
     <div id="mp-down">
       <h2 id="mp-down-title"></h2><div id="mp-down-timer"></div><div id="mp-down-lives"></div><p id="mp-down-watch"></p>
@@ -120,13 +127,24 @@
       <p class="menu-tagline" data-i18n>First-person stealth horror</p>
       <h1 class="menu-title" id="menu-title">Silent Shadows</h1>
       <p class="menu-subtitle" data-i18n>The Samhain Extraction</p>
-      <nav class="menu-nav" aria-label="Main menu">
-        <button id="btn-play-game" class="mbtn primary" type="button" data-i18n>Begin the night</button>
-        <button class="mbtn" type="button" data-panel="mp" data-i18n>Multiplayer</button>
+      <nav class="menu-nav" id="nav-main" aria-label="Main menu">
+        <button id="btn-start" class="mbtn primary" type="button" data-i18n>Start the game</button>
         <button class="mbtn" type="button" data-panel="options" data-i18n>Options</button>
         <button class="mbtn" type="button" data-panel="how" data-i18n>How to play</button>
         <button class="mbtn" type="button" data-panel="story" data-i18n>The story</button>
       </nav>
+      <!-- Start the game: alone, or with friends -->
+      <div class="mode-pick" id="nav-play" hidden role="group" aria-label="Choose how to play">
+        <button id="btn-play-game" class="mode-card" type="button">
+          <span class="mode-k" data-i18n>Alone</span><b data-i18n>Single player</b>
+          <small data-i18n>One night, one skull, and the ghost of Elspeth Hollow hunting you. You can skip the story.</small>
+        </button>
+        <button id="btn-mp" class="mode-card" type="button">
+          <span class="mode-k" data-i18n>2 to 4 players</span><b data-i18n>Multiplayer</b>
+          <small data-i18n>One friend plays the ghost, the rest hunt for the skull. Voice chat is always on. Everyone watches the story together.</small>
+        </button>
+        <button id="btn-nav-back" class="mbtn" type="button" data-i18n>Back</button>
+      </div>
       <p class="menu-foot" data-i18n>Take the skull. Stay quiet. Be gone by dawn.</p>
     </div>
     <div class="lang-pick">
@@ -136,35 +154,6 @@
 
     <aside class="side-panel" id="side-panel" aria-hidden="true">
       <button class="panel-close" id="panel-close" type="button" data-i18n-aria="Close">&times;</button>
-
-      <section data-panel="mp" hidden>
-        <h2 data-i18n>Multiplayer</h2>
-        <p class="fhint" data-i18n>Up to four players. Three lives each. The ghost hears everyone, and that includes your voice.</p>
-        <div id="mp-connect">
-          <div class="field"><label class="flabel" for="mp-name" data-i18n>Your name</label><input id="mp-name" type="text" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Player"></div>
-          <div class="field"><label class="flabel" for="mp-code" data-i18n>Room code</label><input id="mp-code" type="text" maxlength="5" autocomplete="off" spellcheck="false" placeholder="ABCDE" style="text-transform:uppercase;letter-spacing:0.3em"></div>
-          <div class="mp-actions"><button id="mp-create" class="mbtn primary" type="button" data-i18n>Create a room</button><button id="mp-join" class="mbtn" type="button" data-i18n>Join with the code</button></div>
-          <details class="mp-adv"><summary data-i18n>Server address</summary>
-            <input id="mp-server" type="text" autocomplete="off" spellcheck="false" placeholder="this page's server">
-            <small class="fhint" data-i18n>Leave empty to use the server that gave you this page. To host for friends, run npm start and share your address.</small></details>
-          <p id="mp-msg" class="mp-msg" role="status"></p>
-        </div>
-        <div id="mp-lobby" hidden>
-          <div class="mp-codebox"><span data-i18n>Room code</span><b id="mp-code-big">-----</b><button id="mp-copy" class="linkbtn" type="button" data-i18n>Copy</button></div>
-          <div id="mp-slots"></div>
-          <div class="field"><span class="flabel" data-i18n>Your look</span><div id="mp-avatars"></div></div>
-          <div id="mp-host-opts" class="field">
-            <span class="flabel" data-i18n>Night settings</span>
-            <div class="seg" id="mp-diff" role="radiogroup"><button type="button" role="radio" data-v="easy" data-i18n>Easy</button><button type="button" role="radio" data-v="normal" data-i18n>Normal</button><button type="button" role="radio" data-v="nightmare" data-i18n>Nightmare</button></div>
-            <label class="range"><span data-i18n>Voice</span><select id="mp-voicemode"><option value="near" data-i18n>Nearby only</option><option value="radio" data-i18n>Radio (everyone)</option></select></label>
-            <label class="range"><span data-i18n>Seed</span><input id="mp-seed" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="random" style="width:52%"></label>
-          </div>
-          <p id="mp-guest-opts" class="fhint" hidden></p>
-          <div class="mp-actions"><button id="mp-voice" class="mbtn" type="button" data-on="0">Voice chat: off</button></div>
-          <div class="mp-actions"><button id="mp-start" class="mbtn primary" type="button" data-i18n>Start the night</button><button id="mp-leave" class="mbtn" type="button" data-i18n>Leave</button></div>
-          <p id="mp-wait-msg" class="fhint" hidden data-i18n>Waiting for the host to start the night.</p>
-        </div>
-      </section>
 
       <section data-panel="options">
         <h2 data-i18n>Options</h2>
@@ -234,13 +223,80 @@
         <p data-i18n>The rest of the Hollow family's story is told in memories, the first time you step into each room.</p>
       </section>
     </aside>
+
+    <!-- Multiplayer: a full screen of its own (connect, then the lobby) -->
+    <section class="mp-screen" id="mp-screen" hidden aria-labelledby="mp-title">
+      <header class="mp-head">
+        <button id="mp-back" class="mp-back" type="button"><span aria-hidden="true">&larr;</span> <span data-i18n>Back</span></button>
+        <div class="mp-head-t"><p class="menu-tagline" data-i18n>Multiplayer</p><h2 id="mp-title">Play together</h2></div>
+      </header>
+
+      <div id="mp-connect" class="mp-connect">
+        <div class="mp-card mp-card-name">
+          <label class="flabel" for="mp-name" data-i18n>Your name</label>
+          <input id="mp-name" type="text" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Player">
+          <ul class="mp-rules">
+            <li data-i18n>2 to 4 players. One of you is the ghost, everyone else hunts.</li>
+            <li data-i18n>Hunters find the skull and carry it out before dawn. Three lives each.</li>
+            <li data-i18n>The ghost has four powers on cooldowns. Flashlights and weapons stun her.</li>
+            <li data-i18n>Voice chat is always on. The ghost hears hunters who talk near her.</li>
+          </ul>
+        </div>
+        <div class="mp-card">
+          <h3 data-i18n>Create a room</h3>
+          <p data-i18n>You host the night and pick the settings. Share the 5-letter code with your friends.</p>
+          <button id="mp-create" class="mbtn primary" type="button" data-i18n>Create a room</button>
+        </div>
+        <div class="mp-card">
+          <h3 data-i18n>Join a room</h3>
+          <label class="flabel" for="mp-code" data-i18n>Room code</label>
+          <input id="mp-code" class="mp-code-in" type="text" maxlength="5" autocomplete="off" spellcheck="false" placeholder="ABCDE">
+          <button id="mp-join" class="mbtn primary" type="button" data-i18n>Join with the code</button>
+        </div>
+        <div class="mp-foot">
+          <p id="mp-msg" class="mp-msg" role="status"></p>
+          <details class="mp-adv"><summary data-i18n>Server address</summary>
+            <input id="mp-server" type="text" autocomplete="off" spellcheck="false" placeholder="this page's server">
+            <small class="fhint" data-i18n>Leave empty to use the server that gave you this page. To host for friends, run npm start and share your address.</small></details>
+        </div>
+      </div>
+
+      <div id="mp-lobby" class="mp-lobby" hidden>
+        <div class="mp-col">
+          <div class="mp-codebox"><span data-i18n>Room code</span><b id="mp-code-big">-----</b><button id="mp-copy" class="linkbtn" type="button" data-i18n>Copy</button></div>
+          <div id="mp-slots"></div>
+          <div class="field mp-voicebox">
+            <span class="flabel" data-i18n>Voice chat</span>
+            <div class="mp-voice-row"><span id="mp-voice-state" data-on="0"></span><button id="mp-voice" class="mbtn" type="button" data-i18n>Allow microphone</button></div>
+            <small class="fhint" data-i18n>Always on in multiplayer, and it cannot be muted. Nearby players hear you; in the house, so does the ghost.</small>
+          </div>
+        </div>
+        <div class="mp-col">
+          <div class="field"><span class="flabel" data-i18n>Your role</span>
+            <div class="seg seg2 mp-role" id="mp-role" role="radiogroup"><button type="button" role="radio" data-v="hunter" data-i18n>Hunter</button><button type="button" role="radio" data-v="ghost" data-i18n>Ghost</button></div>
+            <small class="fhint" id="mp-role-hint"></small></div>
+          <div class="field"><span class="flabel" data-i18n>Your look</span><div id="mp-avatars"></div></div>
+          <div id="mp-host-opts" class="field">
+            <span class="flabel" data-i18n>Night settings</span>
+            <div class="seg" id="mp-diff" role="radiogroup"><button type="button" role="radio" data-v="easy" data-i18n>Easy</button><button type="button" role="radio" data-v="normal" data-i18n>Normal</button><button type="button" role="radio" data-v="nightmare" data-i18n>Nightmare</button></div>
+            <label class="range"><span data-i18n>Hunters' voices</span><select id="mp-voicemode"><option value="near" data-i18n>Nearby only</option><option value="radio" data-i18n>Radio (hunters)</option></select></label>
+            <label class="range"><span data-i18n>Seed</span><input id="mp-seed" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="random" style="width:52%"></label>
+          </div>
+          <p id="mp-guest-opts" class="fhint" hidden></p>
+          <div class="field"><span class="flabel" data-i18n>Before the night</span><ul id="mp-checks" class="mp-checks"></ul></div>
+          <p id="mp-lobby-msg" class="mp-msg" role="status"></p>
+          <div class="mp-actions"><button id="mp-start" class="mbtn primary" type="button" data-i18n>Start the night</button><button id="mp-leave" class="mbtn" type="button" data-i18n>Leave room</button></div>
+          <p id="mp-wait-msg" class="fhint" hidden data-i18n>Waiting for the host to start the night.</p>
+        </div>
+      </div>
+    </section>
   </div>
   <div class="end-modal modal" id="game-over-modal">
     <div class="end-card">
       <h1 class="end-title death-title">You died</h1>
       <p class="end-subtitle" id="death-sub">It heard you in the dark</p>
       <div class="end-stats" id="death-stats">Time survived  0m 00s</div>
-      <div class="end-actions"><button class="retry-btn" id="btn-continue" data-mp="hide" style="display:none">Rise again</button><button class="retry-btn" id="btn-retry" data-mp="hide">New house</button><button class="retry-btn ghost" id="btn-retry-same" data-mp="hide" data-i18n>Same seed</button><button class="retry-btn" id="btn-mp-new" data-mp="new" style="display:none" data-i18n>New night</button><span class="mp-waiting" data-mp="wait" style="display:none" data-i18n>Waiting for the host</span><button class="retry-btn ghost mp-leave" type="button" style="display:none" data-i18n>Leave room</button></div>
+      <div class="end-actions"><button class="retry-btn" id="btn-continue" data-mp="hide" style="display:none">Rise again</button><button class="retry-btn" id="btn-retry" data-mp="hide">New house</button><button class="retry-btn ghost" id="btn-retry-same" data-mp="hide" data-i18n>Same seed</button><button class="retry-btn" id="btn-mp-new" data-mp="new" style="display:none" data-i18n>New night</button><button class="retry-btn ghost" id="btn-mp-lobby" data-mp="new" style="display:none" data-i18n>Back to the lobby</button><span class="mp-waiting" data-mp="wait" style="display:none" data-i18n>Waiting for the host</span><button class="retry-btn ghost mp-leave" type="button" style="display:none" data-i18n>Leave room</button></div>
     </div>
   </div>
 
@@ -249,7 +305,7 @@
       <h1 class="end-title win-title" data-i18n>You escaped</h1>
       <p class="end-subtitle" data-i18n>The skull is out of the manor and you made it before dawn</p>
       <div class="end-stats" id="win-stats">Escape time  0m 00s</div>
-      <div class="end-actions"><button class="retry-btn" id="btn-play-again" data-mp="hide" data-i18n>Play again</button><button class="retry-btn" id="btn-mp-new2" data-mp="new" style="display:none" data-i18n>New night</button><span class="mp-waiting" data-mp="wait" style="display:none" data-i18n>Waiting for the host</span><button class="retry-btn ghost mp-leave" type="button" style="display:none" data-i18n>Leave room</button></div>
+      <div class="end-actions"><button class="retry-btn" id="btn-play-again" data-mp="hide" data-i18n>Play again</button><button class="retry-btn" id="btn-mp-new2" data-mp="new" style="display:none" data-i18n>New night</button><button class="retry-btn ghost" id="btn-mp-lobby2" data-mp="new" style="display:none" data-i18n>Back to the lobby</button><span class="mp-waiting" data-mp="wait" style="display:none" data-i18n>Waiting for the host</span><button class="retry-btn ghost mp-leave" type="button" style="display:none" data-i18n>Leave room</button></div>
     </div>
   </div>
 
@@ -274,6 +330,7 @@
   <script src="src/net/avatars.js"></script>
   <script src="src/net/net.js"></script>
   <script src="src/net/mp-ghost.js"></script>
+  <script src="src/net/ghost-player.js"></script>
   <script src="src/net/voicechat.js"></script>
   <script src="src/gameplay/power.js"></script>
   <script src="src/gameplay/weapons.js"></script>

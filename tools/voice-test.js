@@ -38,7 +38,7 @@ const gen = (srv, cfg, args) => new Promise(res => { const c = cp.spawn(process.
     await page.goto('http://localhost:8783/'); await page.waitForTimeout(3500);
     return page;
   };
-  const begin = async (page) => { await page.evaluate(() => { __game.testMode = true; }); await page.click('#btn-play-game'); await page.waitForTimeout(1200); await page.evaluate(() => { const g = __game; g.god = true; g.ghost.aiEnabled = false; g.tweens.cancelAll(); g.story.started = false; g.hud.clearRadio(); g.cinema.active && g.cinema.finish(false, true); Voice.stop(); Voice.log.length = 0; }); };
+  const begin = async (page) => { await page.evaluate(() => { __game.testMode = true; }); await page.click('#btn-start'); await page.click('#btn-play-game'); await page.waitForTimeout(1200); await page.evaluate(() => { const g = __game; g.god = true; g.ghost.aiEnabled = false; g.tweens.cancelAll(); g.story.started = false; g.hud.clearRadio(); g.cinema.active && g.cinema.finish(false, true); Voice.stop(); Voice.log.length = 0; }); };
 
   // the game is already running (after a restart): just clear what the story scheduled
   const settle = (page) => page.evaluate(() => { const g = __game; g.tweens.cancelAll(); g.story.started = false; g.ghost.aiEnabled = false; g.hud.clearRadio(); Voice.stop(); Voice.log.length = 0; });

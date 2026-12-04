@@ -32,20 +32,32 @@ const VoiceChat = {
       this.src.connect(this.proc); this.proc.connect(this.sink); this.sink.connect(ctx.destination);
       this.ratio = ctx.sampleRate / this.RATE; this.ph = 0;
       this.proc.onaudioprocess = e => this.capture(e.inputBuffer.getChannelData(0), ctx.sampleRate);
-      this.on = true; this.emit(); return true;
+      this.on = true; this.muted = false; this.emit();
+      // voice chat is required in multiplayer: tell the room this microphone is live, and notice if it dies
+      Net.setVoice(true);
+      const track = g.micStream.getAudioTracks && g.micStream.getAudioTracks()[0];
+      if (track) track.onended = () => { this.stop(); if (Net.game && Net.active) Net.game.hud.alert('Your microphone stopped. Voice chat is required'); };
+      return true;
     } catch (e) { console.warn('[voice chat]', e); this.stop(); return false; }
   },
   stop() {
+    const was = this.on;
     try { if (this.proc) { this.proc.onaudioprocess = null; this.proc.disconnect(); } if (this.src) this.src.disconnect(); if (this.sink) this.sink.disconnect(); } catch (e) { /* already gone */ }
     this.proc = this.src = this.sink = null; this.on = false; this.speaking = false;
     this.voices.forEach(v => { try { v.out.disconnect(); } catch (e) { /* gone */ } }); this.voices.clear(); this.emit();
+    if (was) Net.setVoice(false);
   },
-  setMuted(m) { this.muted = !!m; this.speaking = false; this.emit(); if (Net.game) Net.game.hud.toast(this.muted ? 'You are muted' : 'You are speaking to your team'); },
-  emit() { const b = document.getElementById('mp-voice'); if (b) { b.dataset.on = this.on ? '1' : '0'; b.textContent = T(this.on ? 'Voice chat: on' : 'Voice chat: off'); } },
+  // (There is no mute and no off switch in multiplayer: everybody can always hear everybody nearby.)
+  emit() {
+    const s = document.getElementById('mp-voice-state'), b = document.getElementById('mp-voice');
+    if (s) { s.dataset.on = this.on ? '1' : '0'; s.textContent = T(this.on ? 'Microphone on. Voice chat is live' : 'Microphone off. Voice chat is required'); }
+    if (b) b.hidden = this.on;
+    if (typeof Lobby !== 'undefined' && Lobby.ready) Lobby.renderChecks();
+  },
 
   // ---- out ----------------------------------------------------------------------------------------
   capture(buf, rate) {
-    const ws = Net.ws; if (!Net.active || !ws || ws.readyState !== 1 || this.muted) return;
+    const ws = Net.ws; if (!(Net.active || Net.state === 'lobby') || !ws || ws.readyState !== 1) return;
     const g = Net.game, lvl = g.micLevel || 0;
     // speech detection: above the room's own noise (see readMic), and a short tail so words are not clipped
     if (lvl >= 5) this.hang = 0.35; else this.hang -= buf.length / rate;
@@ -64,7 +76,16 @@ const VoiceChat = {
   // where this teammate's voice reaches you, and how it sounds there
   route(p) {
     const g = Net.game, cam = g.camera.position;
-    if (Net.opts.voice === 'radio') return { gain: 0.8, lp: 3400, pan: 0 };
+    // in the lobby, the story and the end screens everybody hears everybody
+    if (!Net.active || !g.isPlaying || g.cinema.active || g.endScreen) return { gain: 0.8, lp: 6000, pan: 0 };
+    // the ghost's voice carries only in the room she is in, low and muffled
+    if (p.isGhost) {
+      if (p.room !== g.currentRoom) return null;
+      const d = Math.hypot(p.cx - cam.x, p.cz - cam.z);
+      return { gain: Math.max(0.2, Math.min(0.8, 0.9 - d / 18)), lp: 1400, pan: 0 };
+    }
+    // radio links the hunters only. The ghost hears them the way anybody in the house would.
+    if (Net.opts.voice === 'radio' && !Net.isGhost) return { gain: 0.8, lp: 3400, pan: 0 };
     if (p.room === g.currentRoom) {
       const d = Math.hypot(p.cx - cam.x, p.cz - cam.z), r = TMP.v1.set(1, 0, 0).applyQuaternion(g.camera.quaternion);
       return { gain: Math.max(0.25, Math.min(1, 1.1 - d / 20)), lp: 9000, pan: Math.max(-1, Math.min(1, ((p.cx - cam.x) * r.x + (p.cz - cam.z) * r.z) / 6)) };
@@ -74,8 +95,8 @@ const VoiceChat = {
     return null;                                                                  // too far to hear
   },
   receive(buf) {
-    const g = Net.game, A = g.audio; if (!Net.active || !A.ready || buf.byteLength < 3) return;
-    const id = new Uint8Array(buf, 0, 1)[0], p = Net.peers.get(id); if (!p) return;
+    const g = Net.game, A = g.audio; if (!(Net.active || Net.state === 'lobby') || !A.ready || buf.byteLength < 3) return;
+    const id = new Uint8Array(buf, 0, 1)[0], p = Net.peers.get(id) || this.lobbyPeer(id); if (!p) return;
     p.talk = performance.now();
     const route = this.route(p); if (!route) return;
     const ctx = A.ctx, now = ctx.currentTime, body = buf.slice(1);
@@ -97,5 +118,13 @@ const VoiceChat = {
     const s = ctx.createBufferSource(); s.buffer = ab; s.connect(v.lp);
     const at = Math.max(now + 0.07, v.next); s.start(at); v.next = at + ab.duration;
   },
-  update() { }
+  update() { },
+  // in the lobby there are no player bodies yet: a small record per roster entry carries "is talking"
+  lobbyPeer(id) {
+    if (Net.state !== 'lobby' || !Net.roster.some(r => r.id === id)) return null;
+    this.lobby = this.lobby || new Map();
+    let p = this.lobby.get(id); if (!p) { p = { id, talk: 0, room: '', cx: 0, cz: 0 }; this.lobby.set(id, p); }
+    return p;
+  },
+  talking(id) { const p = Net.peers.get(id) || (this.lobby && this.lobby.get(id)); return !!p && performance.now() - p.talk < 450; }
 };

@@ -284,7 +284,8 @@ Object.assign(Jumpscares.prototype, {
     g.audio.rattle({ x: 0, y: 1.3, z: 12 }); g.audio.thud(null, 1); g.cameraShake(0.35); g.flickerLights(1.4);
     g.tweens.after(0.6, () => {
       const N = g.net, p = g.camera.position;
-      if (N && N.active && !N.isHost) N.toHost('evt', { e: 'exit', x: p.x, z: p.z }); else this.exitGhost(p.x, p.z);
+      // multiplayer: the ghost is a player, so she is only told that the skull is at the door
+      if (N && N.active) N.toGhost('evt', { e: 'exit' }); else this.exitGhost(p.x, p.z);
       g.screenFX.glitch(0.7);
     });
   },

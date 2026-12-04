@@ -15,7 +15,7 @@ const srv = http.createServer((req, res) => {
   const errs = []; page.on('pageerror', e => errs.push(e.message));
   await page.goto('http://localhost:8782/'); await page.waitForTimeout(3000);
   await page.evaluate(() => { __game.testMode = true; });
-  await page.click('#btn-play-game'); await page.waitForTimeout(800);
+  await page.click('#btn-start'); await page.click('#btn-play-game'); await page.waitForTimeout(800);
   await page.evaluate(() => { const g = __game; g.god = true; g.ghost.aiEnabled = false; g.ghost.spawnIn('parlor'); g.hud.clearRadio(); g.story.started = false; document.getElementById('hud-layer').style.opacity = '0.25'; });
   for (const id of ['bat', 'crowbar', 'flaregun', 'pistol']) {
     await page.evaluate(id => { const g = __game; g.inventory.reset(); const it = g.inventory.makeItem(id); g.inventory.add(it); g.inventory.select(0); g.debug.teleport('corridor'); g.camera.position.set(0, 1.7, 6); g.euler.set(-0.05, 0, 0, 'YXZ'); g.power.mains = true; g.power.setOn('corridor', true); }, id);

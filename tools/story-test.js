@@ -19,7 +19,7 @@ const srv = http.createServer((req, res) => {
 
   console.log('--- FIRST PLAY ---');
   await page.goto('http://localhost:8768/'); await page.waitForTimeout(3000);
-  await page.click('#btn-play-game'); await page.waitForTimeout(1200);
+  await page.click('#btn-start'); await page.click('#btn-play-game'); await page.waitForTimeout(1200);
   console.log('card 0', JSON.stringify(await state()));
   await page.keyboard.press('Space'); await page.waitForTimeout(300);
   console.log('Space too early:', JSON.stringify((await state()).idx), '(must still be 0)');
@@ -39,7 +39,7 @@ const srv = http.createServer((req, res) => {
 
   console.log('--- SECOND PLAY (reload, same storage) ---');
   await page.reload(); await page.waitForTimeout(3000);
-  await page.click('#btn-play-game'); await page.waitForTimeout(1200);
+  await page.click('#btn-start'); await page.click('#btn-play-game'); await page.waitForTimeout(1200);
   const s2 = await state();
   console.log('story active', s2.active, 'first', s2.first, 'skip display', s2.skipShown);
   await page.screenshot({ path: OUT + 's_second_0.png' });

@@ -64,7 +64,15 @@ function makeCode() {
 const cleanName = s => String(s || '').replace(/[^\p{L}\p{N} _\-.]/gu, '').trim().slice(0, 14) || 'Player';
 const send = (ws, obj) => { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); };
 const members = room => Array.from(room.players.values());
-const roster = room => members(room).map(p => ({ id: p.id, name: p.name, avatar: p.avatar, host: p.id === room.host, ready: !!p.ready }));
+const roster = room => members(room).map(p => ({ id: p.id, name: p.name, avatar: p.avatar, host: p.id === room.host, ready: !!p.ready, role: p.role, voice: !!p.voice }));
+// What still stops the host from starting. Empty means the night can begin.
+function startProblem(room) {
+  const list = members(room), ghosts = list.filter(p => p.role === 'ghost');
+  if (list.length < 2) return 'You need at least 2 players: one ghost and one hunter.';
+  if (ghosts.length !== 1) return 'One player has to choose to be the ghost.';
+  if (list.some(p => !p.voice)) return 'Everyone needs voice chat on. Ask them to allow the microphone.';
+  return '';
+}
 const broadcast = (room, obj, exceptId) => { const s = JSON.stringify(obj); members(room).forEach(p => { if (p.id !== exceptId && p.ws.readyState === 1) p.ws.send(s); }); };
 function pushLobby(room) { broadcast(room, { t: 'lobby', code: room.code, host: room.host, started: room.started, players: roster(room), opts: room.opts }); }
 function freeAvatar(room, want) {
@@ -79,9 +87,10 @@ function leave(ws, why) {
   const me = ws.player; ws.room = null; ws.player = null;
   room.players.delete(me.id);
   if (!room.players.size) { rooms.delete(room.code); return; }
-  if (room.host === me.id) {
-    // the host runs the ghost: without them the night cannot go on
-    broadcast(room, { t: 'closed', reason: room.started ? 'The host left. The night is over.' : 'The host closed the room.' });
+  // the host keeps the clock and the shared items, and the ghost is a player: without either the night cannot go on
+  if (room.host === me.id || (room.started && me.role === 'ghost')) {
+    const reason = room.host === me.id ? (room.started ? 'The host left. The night is over.' : 'The host closed the room.') : 'The ghost left. The night is over.';
+    broadcast(room, { t: 'closed', reason });
     members(room).forEach(p => { p.ws.room = null; p.ws.player = null; });
     rooms.delete(room.code); return;
   }
@@ -94,7 +103,7 @@ function onJson(ws, msg) {
     case 'create': {
       if (ws.room) return;
       const code = makeCode(); if (!code) return send(ws, { t: 'error', msg: 'The server is full. Try again in a moment.' });
-      const p = { id: nextId++, name: cleanName(msg.name), avatar: freeAvatar({ players: new Map() }, msg.avatar), ws, ready: true };
+      const p = { id: nextId++, name: cleanName(msg.name), avatar: freeAvatar({ players: new Map() }, msg.avatar), ws, ready: true, role: 'hunter', voice: false };
       const room = { code, host: p.id, players: new Map([[p.id, p]]), started: false, opts: { voice: 'near', diff: 'normal' }, born: Date.now() };
       rooms.set(code, room); ws.room = room; ws.player = p;
       send(ws, { t: 'joined', code, you: p.id, host: true });
@@ -107,7 +116,7 @@ function onJson(ws, msg) {
       if (!room) return send(ws, { t: 'error', msg: 'No room with that code.' });
       if (room.started) return send(ws, { t: 'error', msg: 'That night has already begun.' });
       if (room.players.size >= MAX_PLAYERS) return send(ws, { t: 'error', msg: 'That room is full (4 players).' });
-      const p = { id: nextId++, name: cleanName(msg.name), avatar: freeAvatar(room, msg.avatar), ws, ready: false };
+      const p = { id: nextId++, name: cleanName(msg.name), avatar: freeAvatar(room, msg.avatar), ws, ready: false, role: 'hunter', voice: false };
       room.players.set(p.id, p); ws.room = room; ws.player = p;
       send(ws, { t: 'joined', code, you: p.id, host: false });
       pushLobby(room); return;
@@ -119,6 +128,19 @@ function onJson(ws, msg) {
       return;
     }
     case 'ready': { const room = ws.room; if (!room || room.started) return; ws.player.ready = !!msg.ready; pushLobby(room); return; }
+    case 'role': {
+      // hunter or ghost. Only one player can be the ghost; roles change only between nights.
+      const room = ws.room; if (!room || room.started) return;
+      const want = msg.role === 'ghost' ? 'ghost' : 'hunter';
+      if (want === 'ghost' && members(room).some(p => p.role === 'ghost' && p.id !== ws.player.id)) return send(ws, { t: 'error', msg: 'Someone else is already the ghost.' });
+      ws.player.role = want; pushLobby(room); return;
+    }
+    case 'voice': {
+      // voice chat is required in multiplayer: the lobby shows who has a live microphone
+      const room = ws.room; if (!room) return;
+      const on = !!msg.on; if (ws.player.voice === on) return;
+      ws.player.voice = on; pushLobby(room); return;
+    }
     case 'opts': {
       const room = ws.room; if (!room || room.started || room.host !== ws.player.id) return;
       if (msg.voice === 'near' || msg.voice === 'radio') room.opts.voice = msg.voice;
@@ -127,10 +149,12 @@ function onJson(ws, msg) {
     }
     case 'start': {
       const room = ws.room; if (!room || room.host !== ws.player.id) return;
+      const why = startProblem(room); if (why) return send(ws, { t: 'error', msg: why });
       // the host starts (or restarts, after a night ends) with a seed; everyone builds the same house from it
       const seed = String(msg.seed || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12) || Math.random().toString(36).slice(2, 10).toUpperCase();
       room.started = true;
-      broadcast(room, { t: 'start', seed, diff: room.opts.diff, voice: room.opts.voice, players: roster(room), host: room.host });
+      const ghost = members(room).find(p => p.role === 'ghost');
+      broadcast(room, { t: 'start', seed, diff: room.opts.diff, voice: room.opts.voice, players: roster(room), host: room.host, ghost: ghost.id });
       return;
     }
     case 'end': { const room = ws.room; if (!room || room.host !== ws.player.id) return; room.started = false; members(room).forEach(p => { p.ready = p.id === room.host; }); pushLobby(room); return; }

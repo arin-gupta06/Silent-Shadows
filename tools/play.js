@@ -19,7 +19,7 @@ const seed = process.argv[2] || 'TESTA1';
   await page.waitForTimeout(3000);
   await page.click('.mbtn[data-panel=options]'); await page.waitForTimeout(500); await page.fill('#menu-seed', seed);
   await page.evaluate(() => { window.__game.testMode = true; });
-  await page.click('#btn-play-game');
+  await page.click('#btn-start'); await page.click('#btn-play-game');
   await page.waitForTimeout(1500);
   const log = (...a) => console.log(...a);
   const shot = async n => page.screenshot({ path: OUT + n + '.png' });

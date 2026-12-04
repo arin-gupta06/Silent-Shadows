@@ -16,7 +16,7 @@ const srv = http.createServer((req, res) => {
   page.on('pageerror', e => errs.push('PAGEERR ' + e.message + ' | ' + (e.stack || '').split('\n').slice(1, 4).join(' ')));
   await page.goto('http://localhost:8767/'); await page.waitForTimeout(3000);
   await page.evaluate(() => { window.__marker = 'same-page'; window.__game.testMode = true; });
-  await page.click('#btn-play-game'); await page.waitForTimeout(800);
+  await page.click('#btn-start'); await page.click('#btn-play-game'); await page.waitForTimeout(800);
   await page.evaluate(() => {
     const g = window.__game; window.sim = (sec, dt) => { dt = dt || 0.05; for (let t = 0; t < sec; t += dt) g.step(dt); };
     g.god = true;

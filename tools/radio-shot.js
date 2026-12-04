@@ -9,7 +9,7 @@ const srv = http.createServer((req, res) => { const u = decodeURIComponent(req.u
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 720 } })).newPage();
   await page.addInitScript(() => localStorage.setItem('silentshadows.storySeen.v1', '1'));
   await page.goto('http://localhost:8770/'); await page.waitForTimeout(3000);
-  await page.click('#btn-play-game'); await page.waitForTimeout(800);
+  await page.click('#btn-start'); await page.click('#btn-play-game'); await page.waitForTimeout(800);
   await page.click('#story-skip');
   await page.waitForFunction(() => document.getElementById('radio').classList.contains('on'), null, { timeout: 60000 });
   await page.waitForTimeout(600);

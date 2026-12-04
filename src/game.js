@@ -234,11 +234,17 @@ class HorrorGame {
       if (e.code === 'Backquote') { this.debug && this.debug.toggle(); return; }
       if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
       if (e.code === 'Space') e.preventDefault();
-      if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat && this.isPlaying) this.hud.toggleInventory(); return; }
+      if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat && this.isPlaying && !this.isGhostPlayer) this.hud.toggleInventory(); return; }
       this.keys[e.code] = true;
       if (e.repeat) return;
       if (this.hud.noteOpen && (e.code === 'KeyE' || e.code === 'Escape' || e.code === 'Space')) { this.hud.closeNote(); return; }
       if (!this.isPlaying || this.isDead || this.hasWon) return;
+      if (this.isGhostPlayer) {
+        // the ghost has doors and four powers, nothing else
+        if (e.code === 'KeyE') this.pressInteract();
+        const m = /^Digit([1-4])$/.exec(e.code); if (m) GhostPlayer.ability(['hunt', 'flicker', 'blackout', 'sense'][Number(m[1]) - 1]);
+        return;
+      }
       if (e.code === 'KeyI') this.hud.toggleInventory();
       if (e.code === 'KeyE') this.pressInteract();
       if (e.code === 'KeyR') this.useSelected();
@@ -257,6 +263,7 @@ class HorrorGame {
     });
     window.addEventListener('mousedown', e => {
       if (!this.isLocked) return;
+      if (this.isGhostPlayer) { if (e.button === 0 && this.isPlaying) GhostPlayer.attack(); return; }
       // left click swings or fires a weapon in hand, unless something interactable is under the reticle
       if (e.button === 0) { if (this.combat.wantsAttack()) this.combat.attack(); else this.pressInteract(); }
       else if (e.button === 2) this.useSelected();
@@ -311,6 +318,14 @@ class HorrorGame {
   // Movement (sliding collision against furniture, walls and open doors)
   // ------------------------------------------------------------------------
   canStandAt(x, z) { return !this.room.blocked(x, z, CONFIG.player.radius); }
+  // If the player ends up inside a collider (an arrival spot under furniture, a door leaf swinging into
+  // them), move them to the nearest free floor so they can never be trapped where they stand.
+  unstick() {
+    const p = this.camera.position, nav = this.room && this.room.nav;
+    if (!nav || this.canStandAt(p.x, p.z)) return false;
+    const c = nav.nearestFree(...nav.cellOf(p.x, p.z)); if (!c) return false;
+    const q = nav.center(c[0], c[1]); p.x = q.x; p.z = q.z; return true;
+  }
 
   // Sprinting burns stamina. Empty means winded: you walk, gasp (a noise), and wait for it to refill.
   updateStamina(dt, sprinting) {
@@ -329,11 +344,12 @@ class HorrorGame {
   updateMovement(dt) {
     if (!this.vel) this.vel = new THREE.Vector3();
     if (!this.canAct() || this.hiding.active) { this.vel.set(0, 0, 0); this.isSprinting = false; this.updateStamina(dt, false); return; }
-    const k = this.keys, P = CONFIG.player;
+    const k = this.keys, P = CONFIG.player, ghostP = !!this.isGhostPlayer;
     const wantsMove = !!(k.KeyW || k.KeyA || k.KeyS || k.KeyD || k.ArrowUp || k.ArrowDown || k.ArrowLeft || k.ArrowRight);
-    this.isSprinting = !!(k.ShiftLeft || k.ShiftRight) && !this.isCrouching && !this.winded && this.stamina > 0 && wantsMove;
-    this.updateStamina(dt, this.isSprinting);
-    const speed = this.isCrouching ? P.crouch : this.isSprinting ? P.sprint : P.walk;
+    // the ghost player never sprints or tires: her pace comes from her state (see GhostPlayer.speed)
+    this.isSprinting = !ghostP && !!(k.ShiftLeft || k.ShiftRight) && !this.isCrouching && !this.winded && this.stamina > 0 && wantsMove;
+    if (!ghostP) this.updateStamina(dt, this.isSprinting);
+    const speed = ghostP ? GhostPlayer.speed() : this.isCrouching ? P.crouch : this.isSprinting ? P.sprint : P.walk;
     const mz = Number(!!(k.KeyW || k.ArrowUp)) - Number(!!(k.KeyS || k.ArrowDown)), mx = Number(!!(k.KeyD || k.ArrowRight)) - Number(!!(k.KeyA || k.ArrowLeft));
     const target = this.isCrouching ? P.crouchEye : P.eye;
     this.camHeight = damp(this.camHeight, target, 10, dt);
@@ -348,14 +364,17 @@ class HorrorGame {
     let moving = false;
     if (v.lengthSq() > 0) {
       const nx = p.x + v.x * dt, nz = p.z + v.z * dt;
-      if (this.canStandAt(nx, p.z)) p.x = nx; else v.x = 0;
-      if (this.canStandAt(p.x, nz)) p.z = nz; else v.z = 0;
+      // already overlapping something: let the player walk out of it (inside the room bounds) instead of freezing
+      const b = this.room.bounds, r = P.radius, stuck = !this.canStandAt(p.x, p.z);
+      const ok = (x, z) => this.canStandAt(x, z) || (stuck && x > b.minX + r && x < b.maxX - r && z > b.minZ + r && z < b.maxZ - r);
+      if (ok(nx, p.z)) p.x = nx; else v.x = 0;
+      if (ok(p.x, nz)) p.z = nz; else v.z = 0;
     }
     if (wants) {
       moving = true;
       this.headBob += dt * (this.isSprinting ? 12 : this.isCrouching ? 6 : 8);
       const now = performance.now(), interval = this.isSprinting ? 320 : this.isCrouching ? 700 : 480;
-      if (now - this.lastStep > interval) {
+      if (now - this.lastStep > interval && !ghostP) {
         this.lastStep = now;
         const loud = this.isCrouching ? 0 : (this.isSprinting ? CONFIG.loudness.sprint : CONFIG.loudness.walk);
         this.audio.footstep(this.room.def.floor, this.isCrouching ? 0.35 : 1);
@@ -369,7 +388,7 @@ class HorrorGame {
 
   // Everything that makes sound feeds the ghost's hearing model
   makeNoise(x, z, roomId, loud, type, byGhost) {
-    if (byGhost || !this.ghost) return;
+    if (byGhost || !this.ghost || this.isGhostPlayer) return;          // the ghost player makes no noise for herself
     if (this.replaying) return;                                   // somebody else's action replayed here: they already told the host
     if (type === 'step' || type === 'door' || type === 'thrown' || type === 'gasp') this.noiseDisplay = Math.max(this.noiseDisplay || 0, loud * 55);
     if (this.net && this.net.active) { this.net.noise(x, z, roomId, loud, type); return; }   // co-op: the host's ghost does the listening
@@ -405,7 +424,12 @@ class HorrorGame {
     if (!this.room) return;
     if (world) {
       this.updateStage(); this.updateClock(); this.updateNight(); this.updateWards(dt);
-      if (alive) {
+      if (alive && this.isGhostPlayer) {
+        // multiplayer, playing the ghost: walk, doors, powers. No items, story, scares or nerves.
+        this.updateMovement(dt);
+        this.interact.update(dt);
+        GhostPlayer.update(dt);
+      } else if (alive) {
         this.updateMovement(dt);
         this.story.update(dt); this.updateRoomCutscene();
         this.interact.update(dt);
@@ -445,7 +469,7 @@ class HorrorGame {
   }
 
   updateAudioState(dt) {
-    const gh = this.ghost, pres = gh.presence();
+    const gh = this.ghost, pres = this.isGhostPlayer ? 0 : gh.presence();
     let pan = 0;
     if (gh.inPlayerRoom()) { const r = TMP.v1.set(1, 0, 0).applyQuaternion(this.camera.quaternion); pan = (gh.x - this.camera.position.x) * r.x + (gh.z - this.camera.position.z) * r.z; pan = clamp(pan / 6, -1, 1); }
     this.audio.setState(this.fear.v, this.stage / 3, pres, pan);
@@ -508,6 +532,7 @@ class HorrorGame {
     });
     this.power.blackout(7); this.audio.buzz(null, 1.2);
     this.ghost.dormantT = 0; this.ghost.senseT = 20;
+    if (this.isGhostPlayer) { this.tweens.after(2.5, () => { this.hud.alert('Midnight'); this.hud.toast('You are quicker now. The night is yours'); }); return; }
     this.tweens.after(2.5, () => { this.hud.toast('The quiet rooms are not quiet any more'); this.hud.alert('The house is awake'); });
     this.tweens.after(6.5, () => this.hud.toast('She can feel where you are'));
     this.fear.add(12); this.updateObjective();
@@ -567,6 +592,8 @@ class HorrorGame {
     this.room = room; this.currentRoom = roomId; this.currentRoomChanged = true; room.visited = true;
     this.scene.fog.color.setHex(room.def.fog[0]); this.scene.fog.density = room.def.fog[1] * 1.6;
     this.ambient.color.setHex(room.def.ambient[0]); this.ambient.intensity = room.def.ambient[1] * 0.3;
+    // the ghost sees in the dark
+    if (this.isGhostPlayer) { this.ambient.color.setHex(0x9ab4c8); this.ambient.intensity = 0.85; this.scene.fog.density *= 0.55; }
     this.audio.setRoom(room);
     this.interact.clearFocus(); this.interact.cancelPending();
     if (this.vel) this.vel.set(0, 0, 0);
@@ -576,13 +603,15 @@ class HorrorGame {
       this.camera.position.set(s[0], this.eyeHeight(), s[1]);
       this.euler.set(0, yawFromDir(arrivalDoor.n[0], arrivalDoor.n[1]), 0, 'YXZ');
       arrivalDoor.snap(true); arrivalDoor.autoClose = true;
+      this.unstick();
     }
     if (prev && prev !== room) this.ghost.onPlayerRoomChange(prev.id, roomId);
-    if (this.isPlaying && prev !== room) this.story.onRoom(roomId);
+    const human = this.isPlaying && !this.isGhostPlayer;       // the ghost player gets no story, flashbacks or traps
+    if (human && prev !== room) this.story.onRoom(roomId);
     // first visit to a room: its flashback plays once nothing dangerous is happening
-    if (this.isPlaying && prev !== room) this.pendingCut = (ROOM_CUTSCENES.includes(roomId) && !this.seenCuts.has(roomId) && !RoomStoryFlag.seen(roomId) && !this.relicTaken) ? { id: roomId, door: arrivalDoor } : null;
+    if (human && prev !== room) this.pendingCut = (ROOM_CUTSCENES.includes(roomId) && !this.seenCuts.has(roomId) && !RoomStoryFlag.seen(roomId) && !this.relicTaken) ? { id: roomId, door: arrivalDoor } : null;
     this.updateObjective();
-    if (room.trap && !room.trapDone && arrivalDoor && this.isPlaying) {
+    if (room.trap && !room.trapDone && arrivalDoor && human) {
       if (this.pendingCut && this.pendingCut.id === roomId) room.trapAfterCut = arrivalDoor;   // the flashback goes first, then the trap
       else this.fireTrap(room, arrivalDoor);
     }
@@ -635,6 +664,9 @@ class HorrorGame {
   // Walk through an open doorway: ease to black, swap rooms, ease back in
   useDoor(door) {
     if (this.transitioning || !door.pair) return;
+    if (this.isGhostPlayer && GhostPlayer.blockedDoor(door)) {          // a warded room: she is pushed back from the threshold
+      const p = this.camera.position; p.x += door.n[0] * 0.7; p.z += door.n[1] * 0.7; if (this.vel) this.vel.set(0, 0, 0); return;
+    }
     this.transitioning = true; this.interact.cancelPending(); this.keys = Object.assign({}, this.keys);
     this.hud.fade(true, 260);
     this.tweens.after(0.3, () => {
@@ -708,7 +740,7 @@ class HorrorGame {
     const ts = t > S[2] ? 3 : t > S[1] ? 2 : t > S[0] ? 1 : 0;
     const ps = this.hasRelic ? (this.ghost.relicChase && this.ghost.relicT > CONFIG.relicChase.grace + 25 ? 3 : 2) : this.keysUsed >= 2 ? 2 : (this.keysUsed >= 1 || this.hasKey) ? 1 : 0;
     const st = Math.max(ts, ps);
-    if (st !== this.stage) { this.stage = st; this.hud.toast(['', 'The house stirs', 'Something is hunting for you', 'It is awake'][st] || ''); this.scene.fog.density = this.room.def.fog[1] * 1.6 * (1 + st * 0.12); }
+    if (st !== this.stage) { this.stage = st; if (!this.isGhostPlayer) this.hud.toast(['', 'The house stirs', 'Something is hunting for you', 'It is awake'][st] || ''); this.scene.fog.density = this.room.def.fog[1] * 1.6 * (1 + st * 0.12); }
   }
 
   // The objective comes from the mission chain (src/gameplay/missions.js), read from live game state
@@ -1032,11 +1064,9 @@ class HorrorGame {
       if (typed && typed !== this.seed) this.newRun(typed); else this.ghost.reset();
       this.hud.hideModal($('start-menu')); this.menu.stop();
       if (this.testMode) { this.menu.dispose(); this.beginPlaying(); return; }
-      // the story is told once: after the opening has been seen, Play goes straight into the house
-      // (this click is the gesture pointer lock needs)
-      if (StoryFlag.seen()) { this.menu.dispose(); this.audio.startAmbience(); this.beginPlaying(); return; }
-      // Menu -> opening cutscene -> a Begin button (it supplies the click that pointer lock needs) -> the night.
-      // The first time, the opening story is told (narrated only if "Voice narration" is on); Skip, Space or Esc skip it.
+      // Single player: the opening story plays every night, and Skip (or Space / Esc) is always there.
+      // It ends on a Begin button, which supplies the click pointer lock needs. (Multiplayer plays it for
+      // everyone at once and cannot be skipped: see mpStart.)
       this.cinema.play('opening', {
         skippable: true, narrate: true, endButton: true, endLabel: 'Begin',
         onStart: () => this.audio.startAmbience(),

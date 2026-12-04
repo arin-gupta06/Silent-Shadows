@@ -44,7 +44,7 @@ const srv = http.createServer((req, res) => {
   }));
 
   // ---------------- the opening, first time only ----------------
-  await page.click('#btn-play-game'); await page.waitForTimeout(1500);
+  await page.click('#btn-start'); await page.click('#btn-play-game'); await page.waitForTimeout(1500);
   await T('S1 first time: the opening story plays', () => ({ ok: __game.cinema.active, cine: __game.cinema.active, skippable: __game.cinema.opts.skippable }));
   await T('N2 the opening story is told by the narrator, with its captions', () => new Promise(res => {
     // (the cutscene runs on game time, which is slow under software rendering: wait for the first line, up to 30 s)
@@ -101,8 +101,8 @@ const srv = http.createServer((req, res) => {
     return { ok: !!p && p.id === 'kitchen', pending: p && p.id };
   });
   await page.reload(); await page.waitForTimeout(3500); await page.evaluate(sim);
-  await page.click('#btn-play-game'); await page.waitForTimeout(1200);
-  await T('S9 after a reload, Play goes straight into the house (no story)', () => ({ ok: !__game.cinema.active && __game.isPlaying, cine: __game.cinema.active, playing: __game.isPlaying }));
+  await page.click('#btn-start'); await page.click('#btn-play-game'); await page.waitForTimeout(1200);
+  await T('S9 after a reload, single player plays the story again with Skip', () => ({ ok: __game.cinema.active && __game.cinema.opts.skippable && getComputedStyle(document.getElementById('cine-skip')).display !== 'none', cine: __game.cinema.active, skippable: __game.cinema.active && __game.cinema.opts.skippable }));
 
   // ---------------- one ghost ----------------
   // the real-time loop keeps running between checks: keep the scare scheduler out of these ghost checks

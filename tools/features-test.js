@@ -29,15 +29,15 @@ const srv = http.createServer((req, res) => {
   await page.reload(); await page.waitForTimeout(3000);
 
   // ---------------- language ----------------
-  await T('L1 English is the default', () => ({ ok: I18N.lang === 'en' && document.getElementById('btn-play-game').textContent === 'Begin the night', lang: I18N.lang, btn: document.getElementById('btn-play-game').textContent }));
+  await T('L1 English is the default', () => ({ ok: I18N.lang === 'en' && document.getElementById('btn-start').textContent === 'Start the game', lang: I18N.lang, btn: document.getElementById('btn-start').textContent }));
   await page.click('.lang-pick .seg-lang button[data-lang="hi"]'); await page.waitForTimeout(200);
   await T('L2 menu switches to Hinglish', () => {
     const t = id => document.getElementById(id).textContent;
-    return { ok: I18N.lang === 'hi' && t('btn-play-game') === 'Raat shuru karo' && localStorage.getItem('silentshadows.lang.v1') === 'hi' && document.documentElement.lang === 'hi-Latn', btn: t('btn-play-game'), foot: document.querySelector('.menu-foot').textContent, stored: localStorage.getItem('silentshadows.lang.v1') };
+    return { ok: I18N.lang === 'hi' && t('btn-start') === 'Game shuru karo' && localStorage.getItem('silentshadows.lang.v1') === 'hi' && document.documentElement.lang === 'hi-Latn', btn: t('btn-start'), foot: document.querySelector('.menu-foot').textContent, stored: localStorage.getItem('silentshadows.lang.v1') };
   });
   await shot('menu_hi');
   await page.reload(); await page.waitForTimeout(3000);
-  await T('L3 the choice survives a reload', () => ({ ok: I18N.lang === 'hi' && document.getElementById('btn-play-game').textContent === 'Raat shuru karo', lang: I18N.lang, pickerOn: document.querySelector('.lang-pick .seg-lang button.on').dataset.lang }));
+  await T('L3 the choice survives a reload', () => ({ ok: I18N.lang === 'hi' && document.getElementById('btn-start').textContent === 'Game shuru karo', lang: I18N.lang, pickerOn: document.querySelector('.lang-pick .seg-lang button.on').dataset.lang }));
   await T('L4 opening cutscene speaks Hinglish', () => {
     const g = __game; g.cinema.seek('opening', 4.5); const a = document.querySelector('#cine-caption .txt').textContent;
     g.cinema.seek('opening', 27); const b = document.querySelector('#cine-caption .txt').textContent, who = document.querySelector('#cine-caption .who').textContent;
@@ -46,7 +46,7 @@ const srv = http.createServer((req, res) => {
   });
   // start a run in test mode
   await page.evaluate(() => { __game.testMode = true; });
-  await page.click('#btn-play-game'); await page.waitForTimeout(800);
+  await page.click('#btn-start'); await page.click('#btn-play-game'); await page.waitForTimeout(800);
   await page.evaluate(() => { const g = __game; g.god = true; g.ghost.aiEnabled = false; window.sim = (sec, dt) => { dt = dt || 0.05; for (let t = 0; t < sec; t += dt) g.step(dt); }; g.newRun('FEAT1'); g.isPlaying = true; g.hud.clearRadio(); g.story.started = true; });
   await T('L5 objective, radio and prompts in Hinglish', () => new Promise(res => {
     const g = __game; g.missions.refresh();

@@ -67,7 +67,18 @@ class MenuScene {
     const close = () => { panel.classList.remove('open'); panel.setAttribute('aria-hidden', 'true'); menu.classList.remove('panel-open'); menu.querySelectorAll('.mbtn').forEach(b => b.classList.remove('on')); this.panelName = null; };
     menu.querySelectorAll('.mbtn[data-panel]').forEach(b => b.addEventListener('click', () => { if (this.panelName === b.dataset.panel) close(); else open(b.dataset.panel); }));
     $('panel-close').addEventListener('click', close);
-    window.addEventListener('keydown', e => { if (e.code === 'Escape' && this.active && this.panelName) close(); });
+    // Start the game -> Single player / Multiplayer (Back returns to the main list)
+    const navMain = $('nav-main'), navPlay = $('nav-play');
+    const showPlay = on => { close(); navMain.hidden = on; navPlay.hidden = !on; menu.classList.toggle('choosing', on); (on ? $('btn-play-game') : $('btn-start')).focus(); };
+    $('btn-start').addEventListener('click', () => showPlay(true));
+    $('btn-nav-back').addEventListener('click', () => showPlay(false));
+    $('btn-mp').addEventListener('click', () => { if (typeof Lobby !== 'undefined') Lobby.open(); });
+    window.addEventListener('keydown', e => {
+      if (e.code !== 'Escape' || !this.active) return;
+      if (this.panelName) close();
+      else if (!navPlay.hidden && !(typeof Lobby !== 'undefined' && Lobby.isOpen())) showPlay(false);
+    });
+    this.showPlay = showPlay;
     const seg = $('seg-diff'), sel = $('menu-diff');
     seg.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
       sel.value = b.dataset.v; seg.querySelectorAll('button').forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', x === b ? 'true' : 'false'); });

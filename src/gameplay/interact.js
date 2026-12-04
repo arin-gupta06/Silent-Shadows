@@ -33,6 +33,7 @@ class Interactable {
   }
   prompt() { return this.promptFn(this); }
   activate(info) {
+    if (this.game.isGhostPlayer && !(info && info.remote)) { GhostPlayer.interact(this, info || {}); return; }   // the ghost: doors and hiding places only
     const N = this.game.net;
     if (N && N.active && !(info && info.remote)) { N.guardedActivate(this, info || {}); return; }   // co-op: tell the others too
     this.onInteract(info || {}, this);
@@ -136,7 +137,7 @@ class InteractionSystem {
       for (const h of hits) {
         const ia = h.object.userData.ia;
         if (h.object.userData.occ) break;
-        if (ia && ia.enabled && h.distance <= ia.reach) { found = ia; break; }
+        if (ia && ia.enabled && h.distance <= ia.reach && (!g.isGhostPlayer || GhostPlayer.canFocus(ia))) { found = ia; break; }
         if (ia && !ia.enabled) continue;
       }
     }
@@ -147,7 +148,7 @@ class InteractionSystem {
       if (this.pending && this.pending.ia !== found) this.cancelPending();
     }
     // prompt text and reticle
-    g.hud.setPrompt(this.focus ? this.focus.prompt() : null, !!this.focus);
+    g.hud.setPrompt(this.focus ? (g.isGhostPlayer ? GhostPlayer.promptFor(this.focus) : this.focus.prompt()) : null, !!this.focus);
     // hold handling
     const p = this.pending;
     if (p) {

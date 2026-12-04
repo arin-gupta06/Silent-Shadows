@@ -11,35 +11,68 @@ Object.assign(HorrorGame.prototype, {
   },
 
   // ---- a night begins (the host pressed Start, on every screen) -----------------------------------
+  // Everyone builds the same house, then watches the opening story together. In multiplayer it
+  // cannot be skipped. Its Begin button is the click pointer lock needs, then the night starts.
   mpStart(m) {
     const N = this.net, $ = id => document.getElementById(id);
     ['game-over-modal', 'victory-modal', 'pause-modal'].forEach(id => this.hud.hideModal($(id)));
-    $('mp-down').classList.remove('on'); $('mp-wait').classList.remove('on');
+    $('mp-down').classList.remove('on'); $('mp-wait').classList.remove('on'); $('mp-team').classList.remove('on');
+    if (typeof Lobby !== 'undefined') Lobby.hide();
     this.hud.hideModal($('start-menu')); if (this.menu) this.menu.stop();
+    if (typeof GhostPlayer !== 'undefined') GhostPlayer.stop();
     this.cfg = CONFIG.difficulties[m.diff] || CONFIG.difficulties.normal;
     this.audio.ensure();
     this.endScreen = null; this.mpWinRemote = false; this.mpLives = NET_CFG.lives; this.mpShieldUntil = 0; this.mpSpectating = false; N.frozen = null; N.over = false; N.relicCarrier = 0;
-    this.hasWon = false; this.isDead = false;
+    this.hasWon = false; this.isDead = false; this.isPlaying = false; this.inputLocked = false;
     this.newRun(m.seed);                                      // the same seed on every screen: the same house, the same items
-    this.ghost.setRole(N.isHost);                             // the host thinks for her, everyone else follows
+    this.ghost.setRole(N.isGhost);                            // no AI: the ghost player moves her, everyone else follows
     if (this.propGhost) { this.propGhost.scripted = false; this.propGhost.group.visible = false; }
+    this.hud.blackout(false); this.hud.fade(false, 100); this.hud.clearRadio();
+    if (this.cinema.active) this.cinema.finish(false, true);
+    this.cinema.play('opening', {
+      skippable: false, narrate: true, endButton: true, endLabel: N.isGhost ? 'Rise' : 'Begin',
+      onStart: () => this.audio.startAmbience(),
+      onDone: () => this.mpBeginNight()
+    });
+  },
+  mpBeginNight() {
+    const N = this.net, $ = id => document.getElementById(id);
+    if (!N.active) return;
     if (this.menu && this.menu.built) this.menu.dispose();
-    this.isPlaying = true; this.clockT = 0; this.clock.getDelta();
-    this.camera.position.set((N.slot - 1.5) * 0.8, CONFIG.player.eye, 9);          // spread along the hall
+    this.isPlaying = true; this.clock.getDelta();
     this.hud.blackout(false); this.hud.fade(false, 400);
     $('hud-layer').classList.add('live');
     this.audio.startAmbience(); this.container.requestPointerLock();
-    this.hud.clearRadio(); this.story.start();
+    if (N.isGhost) GhostPlayer.start(this);
+    else {
+      this.switchRoom('corridor', null);
+      this.camera.position.set((N.slot - 1.5) * 0.8, CONFIG.player.eye, 9); this.euler.set(0, 0, 0, 'YXZ');   // spread along the hall
+      this.story.start();
+      this.hud.toast(T('{name} is the ghost. Stay together, stay quiet', { name: N.ghostName() || T('Someone') }));
+    }
     $('mp-team').classList.add('on'); this.mpTeamSig = ''; this.mpPaintTeam(0, true);
-    $('mp-enter').classList.add('on');
-    if (typeof Lobby !== 'undefined') Lobby.hide();
-    this.hud.toast(T('Night begins. Room {code}', { code: N.code }));
+    if (!document.pointerLockElement) $('mp-enter').classList.add('on');
+  },
+  // the host sent everybody back to the lobby (to change roles): the room stays, the night ends
+  mpBackToLobby() {
+    const $ = id => document.getElementById(id);
+    if (typeof GhostPlayer !== 'undefined') GhostPlayer.stop();
+    if (this.cinema.active) this.cinema.finish(false, true);
+    ['game-over-modal', 'victory-modal', 'pause-modal'].forEach(id => this.hud.hideModal($(id)));
+    ['mp-down', 'mp-team', 'mp-enter', 'mp-wait'].forEach(id => $(id).classList.remove('on'));
+    this.isPlaying = false; this.isDead = false; this.hasWon = false; this.mpSpectating = false; this.endScreen = null; this.paused = false;
+    this.audio.setChase(false); this.audio.stopAmbience(1); Voice.stop();
+    if (document.pointerLockElement) document.exitPointerLock();
+    $('hud-layer').classList.remove('live');
+    this.ghost.puppet = false; this.ghost.aiEnabled = true; this.ghost.hiddenByScript = false;
+    this.hud.showModal($('start-menu'));
+    if (typeof Lobby !== 'undefined') Lobby.show('lobby');
   },
 
   // ---- dying ------------------------------------------------------------------------------------------
   // The host's ghost caught you. You lose a life and watch a teammate until the respawn timer runs out.
   mpKilled(d) {
-    if (this.isDead || this.hasWon || this.net.over || this.god) return;
+    if (this.isDead || this.hasWon || this.net.over || this.god || this.isGhostPlayer || !this.isPlaying) return;
     const spot = d.type === 'hiding' && d.spot ? this.world.hideSpots[d.spot] : null;
     if (spot) this.scares.hidingKill(this.ghost, spot); else this.scares.death('ghost');
   },
@@ -110,12 +143,13 @@ Object.assign(HorrorGame.prototype, {
   },
   mpPeerRespawned(p) { this.hud.toast(T('{name} is back on their feet', { name: p.name })); },
 
-  // the night is lost when nobody is standing and nobody has a life left
+  // the hunters lose when none of them is standing and none has a life left. The ghost never dies.
   mpCheckTeam() {
-    const N = this.net; if (!N.active || N.over) return;
-    const left = !this.isDead || this.mpLives > 0 || N.peerList().some(p => p.alive || p.lives > 0);
+    const N = this.net; if (!N.active || N.over || !this.isPlaying) return;
+    const meLeft = !N.isGhost && (!this.isDead || this.mpLives > 0);
+    const left = meLeft || N.hunterPeers().some(p => p.alive || p.lives > 0);
     if (left) return;
-    if (N.isHost) N.toAll('over', { why: 'dead' });
+    if (N.isHost || N.isGhost) N.toAll('over', { why: 'dead' });
     this.mpTeamOver('dead');
   },
   mpTeamOver(why, remote) {
@@ -126,22 +160,30 @@ Object.assign(HorrorGame.prototype, {
     this.endScreen = { kind: 'mp', why }; this.mpPaintEnd();
     this.hud.showModal(document.getElementById('game-over-modal'));
   },
+  // one end screen, two sides: what the hunters lost is what the ghost won
   mpPaintEnd() {
-    const N = this.net, $ = id => document.getElementById(id), why = this.mpOverWhy;
-    document.querySelector('#game-over-modal .end-title').textContent = T(why === 'dawn' ? 'Dawn' : 'The night is lost');
-    $('death-sub').textContent = T(why === 'dawn' ? 'The sun rose on an empty house' : 'No one is left standing');
+    const N = this.net, $ = id => document.getElementById(id), why = this.mpOverWhy, ghost = N.isGhost;
+    const carrier = N.nameOf(N.winner || 0);
+    const title = why === 'escaped' ? (ghost ? 'They escaped' : 'You escaped') : ghost ? 'The ghost wins' : (why === 'dawn' ? 'Dawn' : 'The night is lost');
+    const sub = why === 'escaped' ? T('{name} carried the skull out of the house', { name: carrier })
+      : ghost ? T(why === 'dawn' ? 'Dawn came and the skull never left the house' : 'Every hunter is gone')
+      : T(why === 'dawn' ? 'The sun rose on an empty house' : 'No one is left standing');
+    document.querySelector('#game-over-modal .end-title').textContent = T(title);
+    $('death-sub').textContent = sub;
     const lines = [T('Night survived') + '  ' + this.formatElapsed(), T('Seed') + '  ' + this.seed, ''];
-    lines.push(N.name + '  ' + this.mpPips(this.mpLives)); N.peerList().forEach(p => lines.push(p.name + '  ' + this.mpPips(p.lives)));
+    if (!ghost) lines.push(N.name + '  ' + this.mpPips(this.mpLives));
+    N.hunterPeers().forEach(p => lines.push(p.name + '  ' + this.mpPips(p.lives)));
+    lines.push(T('Ghost') + '  ' + (N.ghostName() || '-'));
     $('death-stats').textContent = lines.join('\n');
     this.mpEndButtons('game-over-modal');
   },
   mpPips(n) { let s = ''; for (let i = 0; i < NET_CFG.lives; i++) s += i < n ? '\u25CF' : '\u25CB'; return s; },
   mpPaintWin() {
     const N = this.net, who = N.winner === N.id ? T('You') : N.nameOf(N.winner);
-    document.getElementById('win-stats').textContent += '\n' + T('Escaped with the skull') + '  ' + who;
+    document.getElementById('win-stats').textContent += '\n' + T('Escaped with the skull') + '  ' + who + '\n' + T('Ghost') + '  ' + (N.ghostName() || '-');
     this.mpEndButtons('victory-modal');
   },
-  // after a night only the host can start the next one; everybody can leave
+  // after a night only the host can start the next one (or take everyone back to the lobby); everybody can leave
   mpEndButtons(modalId) {
     const N = this.net, m = document.getElementById(modalId);
     m.querySelectorAll('[data-mp="new"]').forEach(b => { b.style.display = N.isHost ? '' : 'none'; });
@@ -151,7 +193,10 @@ Object.assign(HorrorGame.prototype, {
   },
   mpWin(from) {
     const N = this.net; if (this.hasWon || N.over) return;
-    N.over = true; N.winner = from; this.mpWinRemote = true; this.triggerVictory(); this.mpWinRemote = false;
+    N.winner = from;
+    // the ghost lost: the skull is out of the house
+    if (N.isGhost) { this.mpTeamOver('escaped'); return; }
+    N.over = true; this.mpWinRemote = true; this.triggerVictory(); this.mpWinRemote = false;
   },
 
   // ---- the skull ----------------------------------------------------------------------------------------
@@ -159,14 +204,13 @@ Object.assign(HorrorGame.prototype, {
   mpRelicTaken() {
     const N = this.net; N.relicCarrier = N.id; N.winner = N.id;
     N.toAll('relic', { by: N.id });
-    if (N.isHost) { this.ghost.refreshTarget(); this.ghost.beginRelicChase(); }
   },
   mpRelic(from, d) {
     const N = this.net, name = N.nameOf(from); N.relicCarrier = from; N.winner = from; this.relicTaken = true;
+    if (N.isGhost) { if (!(d && d.pass)) GhostPlayer.onRelic(from); else this.hud.toast(T('{name} carries the skull now', { name })); return; }
     if (d && d.pass) { this.hud.toast(T('{name} carries the skull now', { name })); return; }
     this.hud.alert(T('{name} has the skull', { name })); this.hud.toast('Get them to the front door');
     this.scares.houseAwakens();
-    if (N.isHost) { this.ghost.refreshTarget(); this.ghost.beginRelicChase(); }
     this.updateObjective();
   },
   // a carrier who falls drops it to the nearest teammate still standing
@@ -187,17 +231,18 @@ Object.assign(HorrorGame.prototype, {
   // ---- the team panel ---------------------------------------------------------------------------------
   mpPaintTeam(dt, force) {
     const N = this.net; this.mpTeamT = (this.mpTeamT || 0) - dt; if (this.mpTeamT > 0 && !force) return; this.mpTeamT = 0.25;
-    const rows = [{ id: N.id, name: N.name, av: N.avatarIdx, lives: this.mpLives, alive: !this.isDead, talk: typeof VoiceChat !== 'undefined' && VoiceChat.speaking, me: true }];
-    N.peerList().forEach(p => rows.push({ id: p.id, name: p.name, av: p.avatarIdx, lives: p.lives, alive: p.alive, talk: !!p.talkLive, me: false, carrier: N.relicCarrier === p.id }));
+    const rows = [{ id: N.id, name: N.name, av: N.avatarIdx, lives: this.mpLives, alive: N.isGhost || !this.isDead, talk: typeof VoiceChat !== 'undefined' && VoiceChat.speaking, me: true, ghost: N.isGhost }];
+    N.peerList().forEach(p => rows.push({ id: p.id, name: p.name, av: p.avatarIdx, lives: p.lives, alive: p.isGhost || p.alive, talk: !!p.talkLive, me: false, carrier: N.relicCarrier === p.id, ghost: !!p.isGhost }));
     rows[0].carrier = N.relicCarrier === N.id;
+    rows.sort((a, b) => (a.ghost ? 1 : 0) - (b.ghost ? 1 : 0));          // the hunters first, the ghost at the bottom
     const sig = rows.map(r => [r.id, r.name, r.lives, r.alive ? 1 : 0, r.talk ? 1 : 0, r.carrier ? 1 : 0].join(',')).join('|');
     if (sig === this.mpTeamSig) return; this.mpTeamSig = sig;
     const box = document.getElementById('mp-team'); box.textContent = '';
     rows.forEach(r => {
-      const d = document.createElement('div'); d.className = 'mp-row' + (r.alive ? '' : ' down') + (r.me ? ' me' : '') + (r.talk ? ' talk' : '');
-      const sw = document.createElement('i'); sw.style.background = AVATAR_COLORS[r.av % AVATAR_COLORS.length]; d.appendChild(sw);
+      const d = document.createElement('div'); d.className = 'mp-row' + (r.alive ? '' : ' down') + (r.me ? ' me' : '') + (r.talk ? ' talk' : '') + (r.ghost ? ' ghost' : '');
+      const sw = document.createElement('i'); sw.style.background = r.ghost ? '#bfe6ee' : AVATAR_COLORS[r.av % AVATAR_COLORS.length]; d.appendChild(sw);
       const nm = document.createElement('span'); nm.className = 'nm'; nm.textContent = r.name + (r.carrier ? ' \u2620' : ''); d.appendChild(nm);
-      const lv = document.createElement('span'); lv.className = 'lv'; lv.textContent = this.mpPips(r.lives); d.appendChild(lv);
+      const lv = document.createElement('span'); lv.className = 'lv'; lv.textContent = r.ghost ? T('Ghost') : this.mpPips(r.lives); d.appendChild(lv);
       const st = document.createElement('span'); st.className = 'st'; st.textContent = r.talk ? '\u266A' : (r.alive ? '' : '\u2020'); d.appendChild(st);
       box.appendChild(d);
     });

@@ -10,11 +10,15 @@
 //
 // Messages are { t:'relay', to, k, d } to the server, which hands them on as { t:'m', from, k, d }.
 // ==========================================================================
+// Where the multiplayer server lives when the page is hosted somewhere that cannot run WebSockets (Vercel).
+// Paste your Render address here, e.g. 'wss://silent-shadows.onrender.com/ws'. Leave '' to use the page's own host.
+const NET_SERVER = '';
 const NET_CFG = { lives: 3, respawn: 35, shield: 6, posHz: 12, ghostHz: 10, clockEvery: 2, maxPlayers: 4 };
 
 const Net = {
   game: null, ws: null, state: 'off',               // off | connecting | lobby | match
   id: 0, code: '', hostId: 0, isHost: false, active: false, name: '', roster: [], opts: { voice: 'near', diff: 'normal' },
+  ghostId: 0, isGhost: false,                     // one player is the ghost; there is no AI ghost in multiplayer
   peers: new Map(), lis: {}, url: '',
   posT: 0, ghT: 0, clkT: 0, taken: new Set(), pending: new Map(), iaIndex: null, over: false, relicCarrier: 0, slot: 0, avatarIdx: 0,
 
@@ -27,6 +31,7 @@ const Net = {
   defaultUrl() {
     if (location.protocol === 'http:' || location.protocol === 'https:') {
       try { const saved = localStorage.getItem('silentshadows.server.v1'); if (saved) return saved; } catch (e) { /* storage blocked */ }
+      if (NET_SERVER && !/onrender\.com$/i.test(location.hostname) && !/^(localhost|127\.)/.test(location.hostname)) return NET_SERVER;
       return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
     }
     return 'ws://localhost:8080/ws';
@@ -55,13 +60,17 @@ const Net = {
   teardown() {
     this.state = 'off'; this.active = false; this.id = 0; this.code = ''; this.isHost = false; this.roster = [];
     this.peers.forEach(p => this.dropAvatar(p)); this.peers.clear(); this.pending.clear(); this.taken.clear();
-    if (this.game && this.game.ghost) { this.game.ghost.puppet = false; this.game.ghost.aiEnabled = true; }
+    this.ghostId = 0; this.isGhost = false;
+    if (typeof GhostPlayer !== 'undefined') GhostPlayer.stop();
+    if (this.game && this.game.ghost) { this.game.ghost.puppet = false; this.game.ghost.aiEnabled = true; this.game.ghost.hiddenByScript = false; }
     if (typeof VoiceChat !== 'undefined') VoiceChat.stop();
   },
   send(o) { if (this.ws && this.ws.readyState === 1) this.ws.send(JSON.stringify(o)); },
   toAll(k, d) { this.send({ t: 'relay', to: 'all', k, d }); },
   toHost(k, d) { if (this.isHost) return; this.send({ t: 'relay', to: 'host', k, d }); },
   toPeer(id, k, d) { this.send({ t: 'relay', to: id, k, d }); },
+  // hunters tell the ghost player what they did to her (stun, ward, holy water) and what she heard
+  toGhost(k, d) { if (this.isGhost || !this.ghostId) return; this.toPeer(this.ghostId, k, d); },
 
   // ---- lobby --------------------------------------------------------------------------------------
   create(name) { this.name = name; this.send({ t: 'create', name, avatar: this.avatarIdx }); },
@@ -69,13 +78,22 @@ const Net = {
   leave() { this.send({ t: 'leave' }); this.close(true); },
   setAvatar(i) { this.avatarIdx = i; this.send({ t: 'avatar', avatar: i }); },
   setOpts(o) { this.send(Object.assign({ t: 'opts' }, o)); },
+  setRole(role) { this.send({ t: 'role', role: role === 'ghost' ? 'ghost' : 'hunter' }); },
+  setVoice(on) { this.send({ t: 'voice', on: !!on }); },
+  me() { return this.roster.find(p => p.id === this.id) || null; },
   startNight(seed) { this.send({ t: 'start', seed: seed || '' }); },
   endNight() { this.send({ t: 'end' }); },
 
   onText(m) {
     switch (m.t) {
       case 'joined': this.id = m.you; this.code = m.code; this.isHost = !!m.host; this.state = 'lobby'; this.emit('joined'); break;
-      case 'lobby': this.roster = m.players; this.hostId = m.host; this.opts = m.opts || this.opts; this.isHost = this.id === m.host; this.emit('lobby'); break;
+      case 'lobby': {
+        // the host sent everyone back to the lobby after a night (to change roles)
+        const back = this.state === 'match' && !m.started;
+        this.roster = m.players; this.hostId = m.host; this.opts = m.opts || this.opts; this.isHost = this.id === m.host;
+        if (back) this.endMatch();
+        this.emit('lobby'); break;
+      }
       case 'start': this.beginMatch(m); break;
       case 'm': this.onMsg(m.from, m.k, m.d); break;
       case 'left': this.onPeerLeft(m.id, m.name); break;
@@ -87,6 +105,7 @@ const Net = {
   // ---- starting a night ---------------------------------------------------------------------------
   beginMatch(m) {
     this.state = 'match'; this.active = true; this.over = false; this.hostId = m.host; this.isHost = this.id === m.host; this.opts.voice = m.voice;
+    this.ghostId = m.ghost || 0; this.isGhost = this.id === this.ghostId;
     this.taken.clear(); this.pending.clear(); this.iaIndex = null; this.relicCarrier = 0;
     this.peers.forEach(p => this.dropAvatar(p)); this.peers.clear();
     m.players.forEach((pl, i) => {
@@ -96,26 +115,39 @@ const Net = {
     this.game.mpStart(m);
     this.emit('start', m);
   },
+  // back to the lobby without leaving the room (the host pressed "Back to the lobby")
+  endMatch() {
+    this.state = 'lobby'; this.active = false; this.over = false; this.relicCarrier = 0;
+    this.peers.forEach(p => this.dropAvatar(p)); this.peers.clear(); this.pending.clear(); this.taken.clear();
+    this.ghostId = 0; this.isGhost = false;
+    if (this.game) this.game.mpBackToLobby();
+  },
+  backToLobby() { if (this.isHost) this.send({ t: 'end' }); },
   makePeer(pl, slot) {
-    const p = { id: pl.id, name: pl.name, avatarIdx: pl.avatar, slot, avatar: new RemoteAvatar(pl.avatar, pl.name), x: 0, y: 1.7, z: 9, yaw: 0, pitch: 0, room: 'corridor', cx: 0, cz: 9, cyaw: 0, spd: 0,
-      c: 0, fl: 1, h: 0, hc: 0, hn: 0, alive: true, lives: NET_CFG.lives, shield: 0, talk: 0, seen: 0, parent: null, tgt: { id: pl.id, local: false, x: 0, z: 0, room: 'corridor', hiding: null, flash: true, crouch: false }, hidObj: { compromised: false } };
-    p.avatar.group.visible = false; return p;
+    // the ghost player has no human body: everybody sees game.ghost follow them instead
+    const ghost = pl.id === this.ghostId;
+    const p = { id: pl.id, name: pl.name, avatarIdx: pl.avatar, slot, isGhost: ghost, avatar: ghost ? null : new RemoteAvatar(pl.avatar, pl.name), x: 0, y: 1.7, z: 9, yaw: 0, pitch: 0, room: 'corridor', cx: 0, cz: 9, cyaw: 0, spd: 0,
+      c: 0, fl: 1, h: 0, hc: 0, hn: 0, alive: true, lives: ghost ? 0 : NET_CFG.lives, shield: 0, talk: 0, seen: 0, parent: null, tgt: { id: pl.id, local: false, x: 0, z: 0, room: 'corridor', hiding: null, flash: true, crouch: false }, hidObj: { compromised: false } };
+    if (p.avatar) p.avatar.group.visible = false; return p;
   },
   dropAvatar(p) { if (p.avatar) { if (p.avatar.group.parent) p.avatar.group.parent.remove(p.avatar.group); p.avatar = null; } },
   onPeerLeft(id, name) {
     const p = this.peers.get(id);
     if (p) { this.dropAvatar(p); this.peers.delete(id); if (this.active) { this.game.hud.toast(T('{name} left the night', { name: name || p.name })); this.game.mpCheckTeam(); } }
+    if (!this.active) this.emit('lobby');
     if (this.relicCarrier === id) this.relicCarrier = 0;
   },
 
   // ---- helpers other systems use ------------------------------------------------------------------
   peerList() { return Array.from(this.peers.values()); },
-  // everyone the ghost may go after: the living, who are not in their grace period after respawning
+  hunterPeers() { return this.peerList().filter(p => !p.isGhost); },
+  ghostName() { if (this.isGhost) return this.name; const p = this.peers.get(this.ghostId); return p ? p.name : ''; },
+  // everyone the ghost may go after: the living hunters, who are not in their grace period after respawning
   targets() {
     const g = this.game, out = [], now = performance.now();
-    if (!g.isDead && !(g.mpShieldUntil > now)) out.push(g.ghost.localTarget());
+    if (!this.isGhost && !g.isDead && !(g.mpShieldUntil > now)) out.push(g.ghost.localTarget());
     this.peers.forEach(p => {
-      if (!p.alive || p.shield > now) return;
+      if (p.isGhost || !p.alive || p.shield > now) return;
       const t = p.tgt; t.x = p.x; t.z = p.z; t.room = p.room; t.flash = !!p.fl; t.crouch = !!p.c; p.hidObj.compromised = !!p.hc; t.hiding = p.h ? p.hidObj : null; out.push(t);
     });
     return out;
@@ -135,21 +167,19 @@ const Net = {
     return best;
   },
   hiderAt(spot) { for (const p of this.peers.values()) if (p.alive && p.h === spot.def.id) return p; return null; },
-  alivePeers() { return this.peerList().filter(p => p.alive); },
+  alivePeers() { return this.peerList().filter(p => p.alive && !p.isGhost); },
   nameOf(id) { if (id === this.id) return this.name; const p = this.peers.get(id); return p ? p.name : 'Someone'; },
 
-  // ---- the host kills somebody -----------------------------------------------------------------------
+  // ---- the ghost player takes somebody -----------------------------------------------------------------
   killPeer(id, type, spotId) {
-    const p = this.peers.get(id); if (!p || !p.alive) return;
+    const p = this.peers.get(id); if (!p || !p.alive || p.isGhost) return;
     p.alive = false; this.toPeer(id, 'kill', { type, spot: spotId || null });
-    this.game.ghost.afterKill();
   },
 
-  // ---- noise: every player's sound reaches the host's ghost -----------------------------------------
+  // ---- noise: every hunter's sound reaches the ghost player ------------------------------------------
   noise(x, z, room, loud, type) {
-    const g = this.game;
-    if (this.isHost) g.ghost.hear({ x, z, room, loud, type });
-    else this.toHost('noise', { x: r2(x), z: r2(z), r: room, l: r2(loud), ty: type });
+    if (this.isGhost) return;
+    this.toGhost('noise', { x: r2(x), z: r2(z), r: room, l: r2(loud), ty: type });
   },
 
   // ---- per frame ----------------------------------------------------------------------------------------
@@ -161,14 +191,14 @@ const Net = {
   },
   update(dt) {
     const g = this.game; if (!this.active) return;
-    if (!(g.cinema && g.cinema.active)) { this.posT -= dt; if (this.posT <= 0) { this.posT = 1 / NET_CFG.posHz; this.toAll('pos', this.myPose()); } }
-    if (this.isHost) {
-      this.ghT -= dt; if (this.ghT <= 0) { this.ghT = 1 / NET_CFG.ghostHz; this.toAll('gh', g.ghost.snapshot()); }
-      this.clkT -= dt; if (this.clkT <= 0) { this.clkT = NET_CFG.clockEvery; this.toAll('clk', { t: r2(g.clockT) }); }
-    }
+    // hunters send their pose; the ghost player sends the ghost's body instead (everyone draws her from it)
+    if (!(g.cinema && g.cinema.active)) { this.posT -= dt; if (this.posT <= 0) { this.posT = 1 / NET_CFG.posHz; if (this.isGhost) this.toAll('gh', g.ghost.snapshot()); else this.toAll('pos', this.myPose()); } }
+    if (this.isHost) { this.clkT -= dt; if (this.clkT <= 0) { this.clkT = NET_CFG.clockEvery; this.toAll('clk', { t: r2(g.clockT) }); } }
     const cam = g.camera.position, now = performance.now();
     this.peers.forEach(p => this.stepPeer(p, dt, cam, now));
-    if (g.propGhost) g.propGhost.update(dt);
+    // your own death plays out on a stand-in ghost. Outside that moment it must stay out of sight
+    // (a second ghost standing where you died is what made her look "doubled").
+    const pg = g.propGhost; if (pg) { if (pg.scripted) pg.update(dt); else pg.group.visible = false; }
     g.mpPaintTeam(dt);
     if (typeof VoiceChat !== 'undefined') VoiceChat.update(dt);
   },
@@ -194,18 +224,21 @@ const Net = {
     const g = this.game, p = this.peers.get(from);
     if (!this.active) return;
     switch (k) {
-      case 'pos': if (p && [d.x, d.y, d.z, d.yw, d.pt].every(Number.isFinite)) {
+      case 'pos': if (p && !p.isGhost && [d.x, d.y, d.z, d.yw, d.pt].every(Number.isFinite)) {
         p.x = d.x; p.y = d.y; p.z = d.z; p.yaw = d.yw; p.pitch = d.pt; p.c = d.c; p.fl = d.f; p.h = d.h; p.hc = d.hc; p.hn = d.hn;
         if (d.al === 0) p.alive = false;                                   // coming back to life is announced by 'respawn'
-        if (p.room !== d.r) { const prev = p.room; p.room = d.r; if (this.isHost) g.ghost.onPlayerRoomChange(prev, d.r, { id: p.id, x: p.x, z: p.z }); this.onPeerRoom(p, prev); }
+        if (p.room !== d.r) { const prev = p.room; p.room = d.r; this.onPeerRoom(p, prev); }
         p.seen = performance.now();
       } break;
-      case 'gh': if (!this.isHost) g.ghost.applySnapshot(d); break;
+      case 'gh': if (from === this.ghostId && !this.isGhost && d && Number.isFinite(d.x) && Number.isFinite(d.z)) {
+        g.ghost.applySnapshot(d);
+        if (p) { p.room = String(d.r); p.x = p.cx = d.x; p.z = p.cz = d.z; p.seen = performance.now(); }   // where her voice comes from
+      } break;
       case 'clk': if (!this.isHost) { if (Math.abs(g.clockT - d.t) > 1.2) g.clockT = d.t; else g.clockT += (d.t - g.clockT) * 0.4; } break;
       case 'evt': this.onEvt(from, d); break;
-      case 'noise': if (this.isHost && Number.isFinite(d.x) && Number.isFinite(d.z)) g.ghost.hear({ x: d.x, z: d.z, room: String(d.r), loud: Math.max(0, Math.min(1.3, +d.l || 0)), type: String(d.ty || '').slice(0, 12) }); break;
-      case 'hit': if (this.isHost) this.onHit(d); break;
-      case 'banish': if (this.isHost && g.ghost.roomId === d.r) g.ghost.banish(d.r); break;
+      case 'noise': if (this.isGhost && Number.isFinite(d.x) && Number.isFinite(d.z)) GhostPlayer.onNoise({ x: d.x, z: d.z, room: String(d.r), loud: Math.max(0, Math.min(1.3, +d.l || 0)), type: String(d.ty || '').slice(0, 12) }, from); break;
+      case 'hit': if (this.isGhost) GhostPlayer.onHit(d, from); break;
+      case 'banish': if (this.isGhost) GhostPlayer.banish(String(d.r), from); break;
       case 'ward': g.wardRoom(String(d.r), Math.max(0, Math.min(60, +d.s || 0)), true); break;
       case 'door': this.onDoor(d); break;
       case 'ia': this.replayIa(from, d); break;
@@ -213,7 +246,7 @@ const Net = {
       case 'grant': this.onGrant(d); break;
       case 'deny': this.onDeny(d); break;
       case 'gone': this.applyGone(d.id, d.by); break;
-      case 'kill': g.mpKilled(d); break;
+      case 'kill': if (from === this.ghostId) g.mpKilled(d); break;
       case 'died': if (p) { p.alive = false; p.lives = d.l; p.frozenAt = { x: p.x, z: p.z, room: p.room }; g.mpPeerDied(p, d); } break;
       case 'respawn': if (p) { p.alive = true; p.shield = performance.now() + NET_CFG.shield * 1000; g.mpPeerRespawned(p); } break;
       case 'relic': g.mpRelic(from, d); break;
@@ -229,18 +262,25 @@ const Net = {
     if (p.room === g.currentRoom && prev !== g.currentRoom && !g.isDead && p.alive && !p.h) g.audio.footstep('wood', 0.5, { x: p.x, y: 0.1, z: p.z });
   },
   onEvt(from, d) {
-    const g = this.game, gh = g.ghost;
+    const g = this.game, gh = g.ghost; if (!d) return;
+    const fromGhost = from === this.ghostId;
     switch (d.e) {
-      case 'hunt': gh.huntFx(d.tg); break;
-      case 'sfx': gh.localSfx(d.n, d.r, d.x, d.z); break;
-      case 'sense': g.hud.toast('Something turns toward you'); g.fear.add(6); break;
+      case 'rage': if (fromGhost) gh.huntFx(+d.tg || 0); break;          // the ghost player started a hunt: everyone hears her roar
+      case 'gfx': if (fromGhost) this.onGhostFx(d); break;
+      case 'searched':                                                    // she is tearing at the hiding place you are in
+        if (fromGhost && !g.isDead && g.hiding.active) { g.fear.add(25); g.cameraShake(0.25); g.audio.rattle({ x: g.hiding.active.x, y: 1.2, z: g.hiding.active.z }); g.hud.alert('She is tearing at your hiding place'); g.hud.toast('Hold your breath (Space)'); }
+        break;
+      case 'exit': if (this.isGhost) GhostPlayer.onExit(from); break;
+      case 'seal': if (this.isGhost) GhostPlayer.onSeal(from); break;
     }
   },
-  onHit(d) {
-    const gh = this.game.ghost;
-    if (d.kind === 'holy') { gh.bind(Math.min(CONFIG.ward.holyBind + 5, Math.max(1, +d.sec || 1)), d.r); return; }
-    if (d.kind === 'beam') { if (gh.roomId === d.r && gh.state !== 'DORMANT' && gh.state !== 'STUNNED') gh.stun(Math.min(4, Math.max(0.5, d.sec || 1))); }
-    else gh.weaponHit(d.kind, Math.min(8, Math.max(0.5, d.sec || 2)), d.r);
+  // the ghost player's abilities, felt by the hunters who are in that room
+  onGhostFx(d) {
+    const g = this.game; if (this.isGhost || g.isDead || !g.isPlaying) return;
+    const here = String(d.r) === g.currentRoom;
+    if (d.k === 'flicker' && here) { g.flickerLights(1.6); g.audio.whisper({ x: +d.x || 0, y: 1.5, z: +d.z || 0 }, 0.5); g.fear.add(8); }
+    else if (d.k === 'dark' && here) { g.lightsOut(Math.min(8, Math.max(1, +d.s || 6))); g.audio.whisper(null, 0.6); g.fear.add(12); g.hud.toast('The lights die'); }
+    else if (d.k === 'sense') { g.hud.toast('You feel watched'); g.fear.add(4); }
   },
   onDoor(d) {
     const ia = this.findIa(d.id); if (!ia || !ia.go) return;
